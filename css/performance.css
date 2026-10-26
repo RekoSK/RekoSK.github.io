@@ -1,0 +1,24 @@
+/* rekosk.dev: performance/ — the one-time "made for computers" heads-up phones and tablets see before the site */
+.pf{display:grid;place-items:center;min-height:100vh;padding:48px var(--gut);text-align:center;background:radial-gradient(circle at 50% 40%,rgba(254,119,0,.12),transparent 60%),radial-gradient(rgba(255,255,255,.06) 1px,transparent 1.2px) 0 0/16px 16px,var(--ink)}
+@supports (height:100svh){.pf{min-height:100svh}}
+.pf-in{display:flex;flex-direction:column;align-items:center;max-width:620px}
+.pf-logo{width:clamp(84px,22vw,120px);height:auto;margin-bottom:28px;user-select:none;animation:pfLogo .8s cubic-bezier(.34,1.56,.64,1) both,pfFloat 4.5s 1s ease-in-out infinite}
+@keyframes pfLogo{from{scale:0;rotate:-120deg;opacity:0}}
+@keyframes pfFloat{50%{translate:0 -8px;rotate:-4deg}}
+.pf-h{font-size:clamp(28px,6.4vw,52px);line-height:1.08;letter-spacing:-.03em;text-wrap:balance}
+.pf-h .sec-brush{animation:pfBrush .6s .35s cubic-bezier(.65,0,.35,1) both}
+@keyframes pfBrush{from{transform:scaleX(0)}}
+.pf-p{margin:26px 0 0;font-size:clamp(16px,4.2vw,19px);line-height:1.7;color:var(--mid);text-wrap:pretty}
+.pf-s{margin:14px 0 0;font-size:12.5px;line-height:1.6;letter-spacing:.04em;color:var(--gray)}
+.pf-ok{margin-top:34px;min-height:54px;padding:0 30px;font-size:16px;font-weight:700}
+.pf-h,.pf-p,.pf-s,.pf-ok{animation:pfUp .9s cubic-bezier(.2,.8,.2,1) both}
+.pf-h{animation-delay:.15s}.pf-p{animation-delay:.45s}.pf-s{animation-delay:.6s}.pf-ok{animation-delay:.75s}
+@keyframes pfUp{from{opacity:0;transform:translateY(26px);filter:blur(6px)}}
+/* the ok animation would keep fighting the magnetic translate, so it lets go once it's in */
+.pf-ok.in{animation:none}
+.pf-ok:active{scale:.94;transition:scale .12s}
+/* pressing "Got it": the pill pops, the page shrinks away */
+.pf-ok.go{animation:pfPop .35s cubic-bezier(.34,1.56,.64,1)}
+@keyframes pfPop{40%{scale:1.12}}
+.pf.leave .pf-in{opacity:0;scale:.94;filter:blur(6px);transition:opacity .3s .1s,scale .4s .1s cubic-bezier(.2,.8,.2,1),filter .3s .1s}
+@media (prefers-reduced-motion:reduce){.pf-logo,.pf-h,.pf-p,.pf-s,.pf-ok,.pf-h .sec-brush{animation:none}.pf.leave .pf-in{transition:none}}

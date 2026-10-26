@@ -1,0 +1,91 @@
+/* rekosk.dev: performance/ — the one-time "made for computers" heads-up. index.html sends phones and tablets here
+   until "Got it" is pressed (saved as reko-mobile-ok; "Reset achievements" on the site removes it). The button has
+   the site's magnetic pill + growing circle and its sounds (the hover tick and the click "bloop" from js/ui-sounds.js). */
+'use strict';
+
+(() => {
+  const OK_KEY = 'reko-mobile-ok';
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let soundOn = true;
+  try { soundOn = localStorage.getItem('reko-sound') !== 'off'; } catch (err) { /* storage blocked */ }
+
+  // the two site sounds this page needs, same recipes as js/ui-sounds.js
+  let ctx = null, out = null, noiseBuf = null;
+  function ensure() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ctx = new AC();
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -16; comp.ratio.value = 4;
+      out = ctx.createGain(); out.gain.value = 0.9;
+      out.connect(comp).connect(ctx.destination);
+      noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return ctx;
+  }
+  ['pointerdown', 'touchend', 'keydown'].forEach((t) => window.addEventListener(t, ensure, { passive: true }));
+  function tone(f0, f1, dur, vol) {
+    const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.03);
+  }
+  function noise(dur, vol, hp) {
+    const t = ctx.currentTime, s = ctx.createBufferSource(), h = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = noiseBuf; h.type = 'highpass'; h.frequency.value = hp;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(h).connect(g).connect(out); s.start(t, Math.random() * 0.3); s.stop(t + dur + 0.03);
+  }
+  const vary = () => 0.94 + Math.random() * 0.12;
+  const recipes = {
+    tick: () => { const f = 2600 * vary(); tone(f, f, 0.028, 0.04); noise(0.012, 0.024, 5000); },
+    pop: () => { tone(1500, 520, 0.075, 0.16); noise(0.01, 0.07, 3000); },
+  };
+  let lastTick = 0;
+  function play(name) {
+    if (!soundOn || document.hidden || !ensure()) return;
+    if (name === 'tick') { const now = performance.now(); if (now - lastTick < 35) return; lastTick = now; }
+    try { recipes[name](); } catch (err) { /* audio not ready */ }
+  }
+
+  const page = document.getElementById('app'), btn = document.querySelector('.pf-ok');
+  btn.addEventListener('animationend', () => btn.classList.add('in'), { once: true });
+
+  // magnetic pill, like every .btn on the site (js/page.js)
+  btn.addEventListener('mousemove', (e) => {
+    const r = btn.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    btn.style.setProperty('--mx', ((x - r.width / 2) * 0.22).toFixed(1) + 'px');
+    btn.style.setProperty('--my', ((y - r.height / 2) * 0.3).toFixed(1) + 'px');
+    btn.style.setProperty('--hx', x.toFixed(0) + 'px');
+    btn.style.setProperty('--hy', y.toFixed(0) + 'px');
+  });
+  btn.addEventListener('mouseleave', () => { btn.style.setProperty('--mx', '0px'); btn.style.setProperty('--my', '0px'); });
+  btn.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') play('tick'); });
+  // touch: the black circle grows from where the finger landed
+  btn.addEventListener('pointerdown', (e) => {
+    const r = btn.getBoundingClientRect();
+    btn.style.setProperty('--hx', (e.clientX - r.left).toFixed(0) + 'px');
+    btn.style.setProperty('--hy', (e.clientY - r.top).toFixed(0) + 'px');
+  });
+
+  let going = false;
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (going) return;
+    going = true;
+    try { localStorage.setItem(OK_KEY, '1'); } catch (err) { /* storage blocked: it will just ask again next time */ }
+    play('pop');
+    btn.classList.remove('in', 'go'); void btn.offsetWidth; btn.classList.add('go');
+    page.classList.add('leave');
+    setTimeout(() => { location.href = btn.getAttribute('href'); }, reduceMotion ? 60 : 420);
+  });
+  // coming back with the back button: show the page again
+  window.addEventListener('pageshow', (e) => { if (e.persisted) { going = false; page.classList.remove('leave'); btn.classList.remove('go'); } });
+})();

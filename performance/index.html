@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heads up — rekosk.dev</title>
+<meta name="description" content="rekosk.dev is a full game made for computers. A short heads-up before you play it on a phone.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0b0b">
+<link rel="icon" type="image/svg+xml" href="../assets/logo/reko-logo.svg">
+<link rel="apple-touch-icon" href="../assets/logo/apple-touch-icon.png">
+<link rel="stylesheet" href="../css/fonts.css">
+<link rel="stylesheet" href="../css/base.css">
+<link rel="stylesheet" href="../css/buttons.css">
+<link rel="stylesheet" href="../css/performance.css">
+</head>
+<body>
+<!-- the mobile heads-up (rekosk.dev/performance/): index.html sends phones and tablets here once, before the site.
+     "Got it" remembers it (localStorage reko-mobile-ok) and goes to the site; "Reset achievements" forgets it. -->
+<main class="rk pf" id="app">
+  <div class="pf-in">
+    <img class="pf-logo" src="../assets/logo/reko-logo.svg" alt="Reko" draggable="false">
+    <h1 class="pf-h sec-title"><span class="sec-brush" aria-hidden="true"></span>Heads up - this site is made for computers...</h1>
+    <p class="pf-p">This website is also a full game, optimized to be played on PC. On mobile devices, you can experience lags, or different not-so-smooth controls.</p>
+    <p class="pf-s mono">If you aren't viewing this on smartphone, consider this warning unimportant.</p>
+    <a class="pf-ok btn btn-or" href="../">Got it <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></a>
+  </div>
+</main>
+<script src="../js/performance.js"></script>
+</body>
+</html>
