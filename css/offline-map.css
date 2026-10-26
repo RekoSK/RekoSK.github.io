@@ -138,7 +138,7 @@
 .map-fish .fleg.far .fleg-i{stroke:#c96a14}
 .map-fish .ffoot{fill:var(--or);stroke:#0b0b0b}
 .map-fish .fleg.far .ffoot{fill:#c96a14}
-.map-fish .dust{fill:#cbbfa6}
+.map-fish .dust{fill:#cbbfa6;transform-box:fill-box;transform-origin:center} /* scale around the puff itself, not the map's corner (else the puffs fly off across the page) */
 /* ...the bear in the mountains (side-on, walks out from behind the peaks) */
 .map-fish .bear-fur{fill:#7a5536;stroke:#0b0b0b;stroke-width:1.6;stroke-linejoin:round}
 .map-fish .bear-far .bear-fur{fill:#5e3f27}

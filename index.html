@@ -2,6 +2,13 @@
 <html lang="en">
 <head>
 <script>if ('scrollRestoration' in history) history.scrollRestoration = 'manual';</script>
+<script>/* phones and tablets get the "made for computers" heads-up (performance/) first, until its "Got it" is pressed
+   (localStorage reko-mobile-ok; "Reset achievements" removes it). Storage blocked: no heads-up, it couldn't be dismissed. */
+(function () { try {
+  var ua = navigator.userAgent || '', mobile = (navigator.userAgentData && navigator.userAgentData.mobile) ||
+    /Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|Opera Mini|IEMobile/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (mobile && localStorage.getItem('reko-mobile-ok') !== '1') location.replace('performance/index.html');
+} catch (e) {} })();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Reko — rekosk.dev</title>
@@ -490,7 +497,7 @@
   <div class="win-view">
     <div class="save-in">
       <div class="save-top"><svg class="save-disk" viewBox="0 0 48 48" aria-hidden="true"><path class="sd-body" d="M7 6.5h28.5L42 13v28.5H7z"/><path class="sd-shutter" d="M14 6.5h17v11H14z"/><path class="sd-slot" d="M25 9v6"/><path class="sd-label" d="M12.5 26h24v15.5h-24z"/><path class="sd-lines" d="M16.5 31h16M16.5 35.5h11"/></svg><h2 class="save-h sec-title"><span class="sec-brush" aria-hidden="true"></span>Your progress stays on your device.</h2></div>
-      <p class="save-p">This site remembers your <b>achievements</b> and your <b>Sound on / off</b> choice in your browser's local storage. It is never sent to me or to anyone else: no cookies, no tracking, no analytics. The fonts are hosted right here too. The Instagram videos in Social media only load after you click "Load videos", and that choice isn't saved.</p>
+      <p class="save-p">This site remembers your <b>achievements</b>, your <b>Sound on / off</b> choice and, on a phone, that you've read the <b>made for computers</b> heads-up, all in your browser's local storage. It is never sent to me or to anyone else: no cookies, no tracking, no analytics. The fonts are hosted right here too. The Instagram videos in Social media only load after you click "Load videos", and that choice isn't saved.</p>
       <p class="save-p">Want it gone? "Reset achievements" at the bottom of the <a class="save-link fill-hover" href="#achievements" data-win="ach">Achievements</a> window wipes your progress, and clearing this site's data in your browser's settings deletes everything.</p>
       <div class="save-btns">
         <button class="save-ok btn btn-or" type="button">Got it!</button>

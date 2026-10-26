@@ -736,19 +736,52 @@
     x, y, vx, vy, ch, r: 6, dmg: 2,
     draw() { c.fillStyle = '#fff'; c.font = `28px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(this.ch, this.x, this.y); c.textAlign = 'left'; c.textBaseline = 'top'; }
   });
-  // a whole line of code falling, with one gap to slip through
+  // a whole line of code falling, with one gap to slip through. The gap is kept clear: it goes where the loose
+  // glyphs already falling are furthest away, and while the line is in the box no loose glyph falls into its column
+  // (they spawn outside it and bounce off its edges), so the falling code can never plug the hole.
+  const GAP = 26; // half the gap's width
+  let gaps = [], lastGap = null;
+  const liveGaps = () => (gaps = gaps.filter((g) => G.t < g.until));
+  const inGap = (x, pad = 0) => liveGaps().some((g) => Math.abs(x - g.x) < g.half + pad);
   function codeLine(speed = 95) {
-    const B = G.box, gx = rand(B.x0 + 30, B.x1 - 30);
+    const B = G.box;
+    const loose = G.bullets.filter((bl) => bl.rain && !bl.dead && bl.y < B.y1);
+    // the hole moves every line: well away from the last one (so you always have to run to it), anywhere else at
+    // random, preferring a spot no loose glyph is about to fall into
+    const last = lastGap && G.t - lastGap.t < 5 ? lastGap.x : null;
+    const far = (x) => last === null || Math.abs(x - last) >= Math.min(70, (B.x1 - B.x0 - 60) / 2);
+    let gx = null, best = -1, bestX = rand(B.x0 + 30, B.x1 - 30);
+    for (let i = 0; i < 24 && gx === null; i++) {
+      const x = rand(B.x0 + 30, B.x1 - 30);
+      if (!far(x)) continue;
+      const room = loose.reduce((m, bl) => Math.min(m, Math.abs(bl.x - x)), 999);
+      if (room >= 20) gx = x;
+      else if (room > best) { best = room; bestX = x; }
+    }
+    if (gx === null) gx = bestX;
+    lastGap = { x: gx, t: G.t };
+    gaps.push({ x: gx, half: GAP, until: G.t + (B.y1 - B.y0 + 40) / speed });
+    loose.forEach((bl) => { if (Math.abs(bl.x - gx) < GAP + 10) bl.vx = (bl.x < gx ? -1 : 1) * Math.max(20, Math.abs(bl.vx)); }); // step aside
     const str = pick(['if(sleep)return;', 'while(true){}', 'fix(bug);bug++;', 'console.log(x);', 'echo hello']);
     let k = 0;
     for (let x = B.x0 + 7; x < B.x1; x += 13, k++) {
-      if (Math.abs(x - gx) < 24) continue;
+      if (Math.abs(x - gx) < GAP) continue;
       spawn(glyph(x, B.y0 - 14, 0, speed, str[k % str.length]));
     }
   }
   function rainGlyph(fast = 1) {
     const B = G.box;
-    spawn(glyph(rand(B.x0 + 8, B.x1 - 8), B.y0 - 14, rand(-20, 20), rand(115, 165) * fast, pick(GLYPHS)));
+    let x = rand(B.x0 + 8, B.x1 - 8);
+    for (let i = 0; i < 10 && inGap(x, 10); i++) x = rand(B.x0 + 8, B.x1 - 8);
+    if (inGap(x, 10)) return;
+    const g = spawn(glyph(x, B.y0 - 14, rand(-20, 20), rand(115, 165) * fast, pick(GLYPHS)));
+    g.rain = true;
+    g.update = function (dt) {
+      const nx = this.x + this.vx * dt;
+      if (!inGap(this.x, 8) && inGap(nx, 8)) this.vx = -this.vx; // bounce off a gap's edge instead of drifting in
+      else this.x = nx;
+      this.y += this.vy * dt;
+    };
   }
 
   // a brush stroke: a flickering guide line and a dot where the brush will start, then it paints its way across the
@@ -1101,14 +1134,20 @@
     }));
   }
 
-  // achievement toasts, the site's own pop-ups, flying through the box
-  function toast(y, fromRight, hard) {
-    const B = G.box, w = 112, h = 24, dir = fromRight ? -1 : 1;
+  // achievement toasts, the site's own pop-ups, flying through the box. A blinking "!" at the edge of the row warns
+  // where the next one comes in, then it slides across.
+  function toast(y, fromRight, hard, warn = 0.42) {
+    const B = G.box, w = 112, h = 24, dir = fromRight ? -1 : 1, edge = fromRight ? B.x1 - 10 : B.x0 + 10;
     spawn(bullet({
-      x: fromRight ? B.x1 + w / 2 : B.x0 - w / 2, y, w, h, vx: dir * rand(170, 230) * (hard ? 1.3 : 1), dmg: 3,
+      x: fromRight ? B.x1 + w / 2 : B.x0 - w / 2, y, w, h, warn, v: dir * rand(135, 170) * (hard ? 1.08 : 1), harm: false, dmg: 3,
       text: pick(['ACHIEVEMENT!', '+1 BUG', 'TODO: dodge', '404', 'ouch.exe', 'DIE.', 'NEW MESSAGE', 'HAHAHA']),
+      update(dt) { if (this.age < this.warn) return; this.harm = true; this.x += this.v * dt; },
       hits(px, py, r) { return hitRect(px, py, r, this.x, this.y, this.w, this.h); },
       draw() {
+        if (this.age < this.warn) {
+          if (Math.floor(this.age * 12) % 2 === 0) { c.fillStyle = '#fff'; c.font = `28px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('!', edge, this.y); c.textAlign = 'left'; c.textBaseline = 'top'; }
+          return;
+        }
         const x = this.x - this.w / 2, yy = this.y - this.h / 2;
         c.fillStyle = '#fff'; c.fillRect(x, yy, this.w, this.h);
         c.fillStyle = '#000'; c.fillRect(x + 2, yy + 2, this.w - 4, this.h - 4);
@@ -1128,7 +1167,7 @@
       async run() {
         const hard = G.phase2, n = hard ? 60 : 34;
         for (let i = 0; i < n; i++) {
-          if (i % (hard ? 6 : 9) === (hard ? 5 : 8)) codeLine(hard ? 125 : 95); else rainGlyph(hard ? 1.35 : 1);
+          if (i % (hard ? 6 : 9) === (hard ? 5 : 8)) codeLine(hard ? 110 : 95); else rainGlyph(hard ? 1.25 : 1);
           if (i % 3 === 0) au.play('glyph');
           await sleep(hard ? 0.1 : 0.17);
         }
@@ -1189,12 +1228,13 @@
       box: [300, 150],
       intro: ['try to earn\nthese\nachievements!'],
       async run() {
-        const hard = G.phase2, B = G.box, rows = 5, rh = (B.y1 - B.y0) / rows, n = hard ? 20 : 13;
+        // nerfed: slower toasts, a warning before each one, more time between them (phase two too)
+        const hard = G.phase2, B = G.box, rows = 5, rh = (B.y1 - B.y0) / rows, n = hard ? 16 : 12;
         for (let i = 0; i < n; i++) {
-          const r1 = Math.floor(rand(0, rows)), r2 = i % (hard ? 2 : 3) === (hard ? 1 : 2) ? (r1 + 2 + Math.floor(rand(0, 2))) % rows : -1;
+          const r1 = Math.floor(rand(0, rows)), r2 = hard && i % 3 === 2 ? (r1 + 2 + Math.floor(rand(0, 2))) % rows : -1;
           [r1, r2].forEach((r) => { if (r >= 0) toast(B.y0 + rh * (r + 0.5), i % 2 === 0, hard); });
           au.play('toast');
-          await sleep(hard ? 0.4 : 0.6);
+          await sleep(hard ? 0.62 : 0.78);
         }
         await sleep(2.0);
       }

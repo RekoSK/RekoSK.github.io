@@ -508,6 +508,7 @@ rekoSite.part((site) => {
     function reset() {
       done = {}; save(); closeCard(); render();
       try { localStorage.removeItem(site.NOTICE_KEY); } catch (err) { /* storage blocked */ } // the save-file notice pops up again on the next save
+      try { localStorage.removeItem('reko-mobile-ok'); } catch (err) { /* storage blocked */ } // a phone gets the performance/ heads-up again on the next visit
     }
     return { unlock, reset, isDone: (id) => !!done[id] };
   })();
