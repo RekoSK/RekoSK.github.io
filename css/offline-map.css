@@ -7,10 +7,11 @@
 .map{position:relative;z-index:3;width:100%;max-width:620px;justify-self:center;padding:10px;border-radius:6px;background:#f4f1ea;box-shadow:0 26px 50px rgba(0,0,0,.5);rotate:-1.2deg}
 .map-tape{position:absolute;z-index:6;top:-10px;width:90px;height:26px;background:rgba(254,119,0,.78);pointer-events:none}
 .map-tape-l{left:-22px;rotate:-38deg}.map-tape-r{right:-22px;rotate:38deg}
-.map-stage{position:relative;isolation:isolate;aspect-ratio:5 / 4;border-radius:2px;background:linear-gradient(#e7e0d2 1px,transparent 1px) 0 0 / 10% 12.5%,linear-gradient(90deg,#e7e0d2 1px,transparent 1px) 0 0 / 10% 12.5%,#f4f1ea;box-shadow:inset 0 0 0 2px #0b0b0b}
+.map-stage{position:relative;isolation:isolate;aspect-ratio:5 / 4;border-radius:2px;background:linear-gradient(#e7e0d2 1px,transparent 1px) 0 0 / 10% 12.5%,linear-gradient(90deg,#e7e0d2 1px,transparent 1px) 0 0 / 10% 12.5%,#f4f1ea;box-shadow:inset 0 0 0 2px #0b0b0b;contain:layout style}
 /* the creases of a folded paper map */
 .map-stage::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,transparent 32.6%,rgba(0,0,0,.07) 33.2%,rgba(255,255,255,.4) 33.5%,transparent 34.6%,transparent 65.9%,rgba(0,0,0,.07) 66.5%,rgba(255,255,255,.4) 66.8%,transparent 67.9%),linear-gradient(transparent 49%,rgba(0,0,0,.06) 49.8%,rgba(255,255,255,.35) 50.2%,transparent 51.4%)}
-.map-art,.map-route,.map-fx{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.map-art,.map-ants,.map-route,.map-fx{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible;pointer-events:none;contain:layout style}
+.map-grass-cv{position:absolute;left:66%;top:60%;width:30%;height:25%;pointer-events:none}
 .map-txt{font:600 10px 'Montserrat',monospace;fill:#8c8577}
 .map-n{font-weight:700;font-size:11px;fill:#0b0b0b}
 .route{fill:none;stroke:#0b0b0b;stroke-width:2.6;stroke-dasharray:9 8;animation:routeMarch 1.5s linear infinite}
@@ -30,10 +31,10 @@
 .spot-dot{position:relative;display:block;width:22px;height:22px;border-radius:50%;background:#f4f1ea;box-shadow:inset 0 0 0 3px #0b0b0b,0 3px 6px rgba(0,0,0,.25);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
 .spot-dot::after{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--or);transition:inset .3s cubic-bezier(.34,1.56,.64,1)}
 /* a slow ring around the points nobody has opened yet, so they look clickable */
-.spot-dot::before{content:"";position:absolute;inset:-2px;border-radius:50%;box-shadow:0 0 0 2px var(--or);opacity:0;animation:spotRing 2.8s ease-out infinite}
+.spot-dot::before{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--or);opacity:0;will-change:transform,opacity;animation:spotRing 2.8s ease-out infinite}
 .spot:nth-child(2) .spot-dot::before{animation-delay:.5s}.spot:nth-child(3) .spot-dot::before{animation-delay:1s}.spot:nth-child(4) .spot-dot::before{animation-delay:1.5s}.spot:nth-child(5) .spot-dot::before{animation-delay:2s}
 @keyframes spotRing{0%{opacity:.85;transform:scale(1)}60%,100%{opacity:0;transform:scale(2.1)}}
-.spot.seen .spot-dot::before{animation:none}
+.spot.seen .spot-dot::before{animation:none;will-change:auto}
 .spot.seen .spot-dot::after{inset:4px}
 .spot-btn:hover .spot-dot{transform:scale(1.25)}
 .spot.on .spot-dot{transform:scale(.8)}
@@ -57,7 +58,7 @@
 @keyframes pinUp{to{opacity:0;transform:translateY(-46px)}}
 @keyframes pinShadowOut{to{opacity:0;scale:.3}}
 /* the pop-up card (placed above or below the pin by js) */
-.spot-card{position:absolute;left:0;top:0;z-index:5;width:min(330px,calc(100% - 16px));padding:16px 18px 12px;border-radius:14px;background:#141414;color:var(--fog);box-shadow:0 0 0 2px #0b0b0b,0 0 0 4px var(--or),0 26px 50px rgba(0,0,0,.6);text-align:left;cursor:auto;pointer-events:auto;transform-origin:var(--ax,50%) calc(100% + 40px)}
+.spot-card{position:absolute;left:0;top:0;z-index:5;width:min(330px,calc(100% - 16px));padding:16px 18px 12px;border-radius:14px;background:#141414;color:var(--fog);box-shadow:0 0 0 2px #0b0b0b,0 0 0 4px var(--or),0 26px 50px rgba(0,0,0,.6);text-align:left;cursor:auto;pointer-events:auto;contain:layout style;transform-origin:var(--ax,50%) calc(100% + 40px)}
 .spot-card[hidden]{display:none}
 .spot-card:focus{outline:none}
 .spot-card.below{transform-origin:var(--ax,50%) -20px}
@@ -96,7 +97,7 @@
 /* point 05 is the end of the trail: a waving orange flag instead of a dot (its pole stands on the point) */
 .spot-end .spot-dot{background:none;box-shadow:none;border-radius:0}
 .spot-end .spot-dot::before,.spot-end .spot-dot::after{display:none}
-.spot-flag{position:absolute;left:50%;bottom:50%;width:30px;height:38px;margin-left:-3px;margin-bottom:-1px;overflow:visible;filter:drop-shadow(0 2px 2px rgba(0,0,0,.2))}
+.spot-flag{position:absolute;left:50%;bottom:50%;width:30px;height:38px;margin-left:-3px;margin-bottom:-1px;overflow:visible;contain:layout style;filter:drop-shadow(0 2px 2px rgba(0,0,0,.2))}
 .spot-flag .fl-cloth{fill:var(--or);stroke:#0b0b0b;stroke-width:2;stroke-linejoin:round}
 .spot-flag .fl-pole{fill:none;stroke:#0b0b0b;stroke-width:2.6;stroke-linecap:round}
 .spot-flag .fl-knob{fill:#0b0b0b}
@@ -165,3 +166,11 @@
 
 /* waypoint pop-ups: no number above the title (the numbers stay on the map) */
 .spot-k{display:none}
+#offline.sec-paused .route,#offline.sec-paused .spot-dot::before,#offline.sec-paused .map-grass .gt-sway,
+#offMap.map-paused .route,#offMap.map-paused .spot-dot::before,#offMap.map-paused .map-grass .gt-sway{animation-play-state:paused}
+#offline.sec-paused .spot-dot::before,#offMap.map-paused .spot-dot::before{will-change:auto}
+html.perf-low .route,html.perf-low .spot-dot::before,html.perf-low .map-grass .gt-sway{animation:none!important;will-change:auto}
+html.perf-low .spot-flag,html.perf-low .map-fish .fish-giant{filter:none}
+html.perf-reduced .route,html.perf-reduced .spot-dot::before,html.perf-reduced .map-grass .gt-sway,html.perf-reduced .map-pin.drop svg,html.perf-reduced .map-pin.drop::after,html.perf-reduced .spot-card.in{animation:none}
+html.perf-reduced .spot-dot::before{will-change:auto}
+html.perf-reduced .map.drawn .route-draw,html.perf-reduced .map.drawn .spot-btn,html.perf-reduced .map.drawn .map-home{transition:none}

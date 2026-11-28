@@ -1,0 +1,4 @@
+# rekosk.dev: crawl everything. The mobile heads-up (/performance/) and the 404 page stay out of search results
+# through their own <meta name="robots" content="noindex">; blocking them here would hide that tag from crawlers.
+User-agent: *
+Allow: /

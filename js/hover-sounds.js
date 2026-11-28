@@ -2,7 +2,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, ui } = site;
+  const { $, $$, ui, rafCoalesce } = site;
 
   /* ---------- sounds for everything interactive ---------- */
   // hover: a quiet tick, pitched per kind of element (mouse only)
@@ -56,14 +56,15 @@ rekoSite.part((site) => {
     const mapLead = () => {
       const w = leadBox.offsetWidth;
       if (!w) return;
-      $$('.lead-name, .lead-the', leadBox).forEach((el) => {
-        el.style.setProperty('--a', (el.offsetLeft / w).toFixed(3));
-        el.style.setProperty('--b', ((el.offsetLeft + el.offsetWidth) / w).toFixed(3));
+      const spans = $$('.lead-name, .lead-the', leadBox).map((el) => [el, el.offsetLeft, el.offsetWidth]);
+      spans.forEach(([el, ol, ow]) => {
+        el.style.setProperty('--a', (ol / w).toFixed(3));
+        el.style.setProperty('--b', ((ol + ow) / w).toFixed(3));
       });
     };
     mapLead();
     if (document.fonts) document.fonts.ready.then(mapLead);
-    window.addEventListener('resize', mapLead);
+    window.addEventListener('resize', rafCoalesce(mapLead));
     const leadD = fillTime(leadBox); // the wave's length follows the length of the line, like every other highlight
     leadHover.style.setProperty('--fd', leadD + 's');
     leadHover.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') hoverIn(leadHover, 'leadIn', leadD, leadD); });

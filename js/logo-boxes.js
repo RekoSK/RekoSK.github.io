@@ -2,7 +2,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, reduceMotion, stopSounds, ui } = site;
+  const { $, $$, reduceMotion, stopSounds, ui, rafCoalesce, watchVis } = site;
 
   // favorite languages box: click to reveal / hide the answer
   // logo boxes (programming languages, tools): same behaviour for each
@@ -27,15 +27,16 @@ rekoSite.part((site) => {
       });
       strip.style.setProperty('--lang-dur', (setW / 45).toFixed(1) + 's'); // ~45px per second
       strip.classList.add('scrolling');
+      site.magSync?.();
     }
-    window.addEventListener('resize', () => { if (favBox && favBox.classList.contains('open')) fitLangs(); });
+    window.addEventListener('resize', rafCoalesce(() => { if (favBox && favBox.classList.contains('open')) fitLangs(); }));
     if (favBox) $$('.lang-track img', favBox).forEach((img) => img.addEventListener('load', () => { if (favBox.classList.contains('open')) fitLangs(); }));
     // clicking a logo stops the loop, enlarges it and shows its name; clicking it again (or another one) moves on
     function selectLang(item) {
       const strip = $('.lang-strip', favBox);
       const was = item.classList.contains('sel');
       $$('.lang-item.sel', favBox).forEach((n) => n.classList.remove('sel'));
-      if (was) { strip.classList.remove('paused'); const t0 = $('.lang-track', strip); if (t0) t0.style.translate = ''; return; }
+      if (was) { strip.classList.remove('paused'); const t0 = $('.lang-track', strip); if (t0) t0.style.translate = ''; site.magSync?.(); return; }
       item.classList.add('sel');
       strip.classList.add('paused');
       // keep the name centred under its logo: if the picked logo sits at a scrolling strip's faded edge, slide the strip so logo + name are fully in view
@@ -49,12 +50,14 @@ rekoSite.part((site) => {
         else if (cx + half > sr.right - inset) d = sr.right - inset - (cx + half);
         trk.style.translate = d ? d.toFixed(1) + 'px 0' : '';
       }
+      site.magSync?.();
       try { ui.play('pop'); } catch (err) {}
     }
     function clearLang() {
       $$('.lang-item.sel', favBox).forEach((n) => n.classList.remove('sel'));
       const strip = $('.lang-strip', favBox);
       if (strip) { strip.classList.remove('paused'); const t0 = $('.lang-track', strip); if (t0) t0.style.translate = ''; }
+      site.magSync?.();
     }
     if (favBox) {
       const track = $('.lang-track', favBox);
@@ -84,6 +87,7 @@ rekoSite.part((site) => {
         if (!on) clearLang();
         favBox.setAttribute('aria-expanded', String(on));
         if (on) fitLangs();
+        site.magSync?.();
         try { ui.play(on ? 'pop' : 'tick'); } catch (err) {}
       };
       favBox.addEventListener('click', toggleFav);
@@ -156,7 +160,7 @@ rekoSite.part((site) => {
           later.forEach((n) => { n.style.visibility = 'hidden'; });
           const caret = el('span', 'term-caret');
           let p = 0, i = 0, n = 0;
-          const finish = () => { clearInterval(tw); caret.remove(); later.forEach((c) => { c.style.visibility = ''; }); busy = false; term.scrollTop = term.scrollHeight; if (then) then(); };
+          const finish = () => { clearInterval(tw); caret.remove(); later.forEach((c) => { c.style.visibility = ''; }); busy = false; if (favBox.classList.contains('open')) term.scrollTop = term.scrollHeight; site.magSync?.(); if (then) then(); };
           const step = () => {
             for (let k = 0; k < 2 && p < parts.length; k++) {
               const [node, full] = parts[p];
@@ -165,7 +169,8 @@ rekoSite.part((site) => {
               if (i >= full.length) { p++; i = 0; }
             }
             if (++n % 2 === 0) try { ui.play('tick', 3200, 0.02); } catch (err) {}
-            term.scrollTop = term.scrollHeight;
+            if (favBox.classList.contains('open') && !document.hidden) term.scrollTop = term.scrollHeight;
+            site.magSync?.();
             if (p >= parts.length) finish();
           };
           busy = true;
@@ -187,9 +192,9 @@ rekoSite.part((site) => {
           live.remove();
           const out = el('span', 'term-rm'), pw = el('span', '', '[sudo] password for reko: ');
           out.append(pw);
-          // the disk sounds only play while the terminal can be seen (Linux box open and scrolled into view)
+          // the stream + disk sounds only run while the terminal can be seen (Linux box open and scrolled into view)
           let seen = true;
-          new IntersectionObserver(([en]) => { seen = en.isIntersecting; }).observe(term);
+          watchVis(term, (vis) => { seen = vis; });
           // what's on the disk: every directory in / with a few made-up but believable files
           const pick = (a) => a[Math.floor(Math.random() * a.length)];
           const num = (n) => String(Math.floor(Math.random() * n));
@@ -225,7 +230,7 @@ rekoSite.part((site) => {
             if (++lines > 220) { out.children[1].remove(); lines--; }
           };
           const step = () => {
-            if (document.hidden) return;
+            if (document.hidden || !seen || !favBox.classList.contains('open')) return;
             for (let k = 1 + Math.floor(Math.random() * 3); k > 0; k--) {
               if (left <= 0) { // on to the next directory (after /var it begins all over again)
                 const prev = DIRS[(d + DIRS.length - 1) % DIRS.length];
@@ -239,6 +244,7 @@ rekoSite.part((site) => {
               if (--left <= 0) d++;
             }
             term.scrollTop = term.scrollHeight;
+            site.magSync?.();
             if (seen && Math.random() < 0.6) try { ui.play('rmTick'); } catch (err) {}
             // the first removed line is out: "Removing the french language" achievement (once)
             if (!rmStarted) { rmStarted = true; document.dispatchEvent(new CustomEvent('reko:rmrf-run')); }

@@ -76,3 +76,4 @@
 @media (max-width:900px){.school-grid{grid-template-columns:minmax(0,1fr)}.note{max-width:460px}}
 @media (max-width:520px){.tl{padding-left:40px}.tl-dot{left:-41px}.tl-dot::after{width:13px}.tl-head{padding:14px}.tl-body p{margin:0 14px 14px}}
 @media (prefers-reduced-motion:reduce){.tl-item,.tl-dot,.tl-what,.tl-plus,.tl-plus .ico,.note{transition:none!important}}
+html.perf-reduced .tl-item,html.perf-reduced .tl-dot,html.perf-reduced .tl-what,html.perf-reduced .tl-plus,html.perf-reduced .tl-plus .ico,html.perf-reduced .note{transition:none!important}

@@ -2,7 +2,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, reduceMotion, ui } = site;
+  const { $, $$, reduceMotion, ui, watchVis, onPerf, rafCoalesce } = site;
   site.share({ offMap: () => offMap });
 
   /* ---------- "When I'm offline...": the paper map ----------
@@ -40,6 +40,8 @@ rekoSite.part((site) => {
       drawn = true;
       offMap.classList.remove('wait');
       offMap.classList.add('drawn');
+      const maskedG = $('.map-route g[mask]', offMap);
+      if (maskedG) setTimeout(() => maskedG.removeAttribute('mask'), reduceMotion ? 0 : DRAW * 1000 + 80);
       if (!reduceMotion) anchors.forEach((el, i) => setTimeout(() => { try { ui.play('tick', 1500 + i * 280, 0.045); } catch (err) {} }, reach[i] / reach[reach.length - 1] * DRAW * 1000));
     };
     if (reduceMotion || !('IntersectionObserver' in window)) drawTrail();
@@ -119,12 +121,29 @@ rekoSite.part((site) => {
       try { ui.play('close'); } catch (err) {}
     }
 
+    // Pause SMIL flag animation when offscreen, tab hidden, perf-low, or perf-reduced
+    const flagSvg = $('.spot-flag', offMap);
+    if (flagSvg && flagSvg.pauseAnimations) {
+      let flagLive = false;
+      const syncFlag = () => {
+        if (!flagLive || site.perfLow || site.perfReduced) {
+          flagSvg.pauseAnimations();
+          if (site.perfLow || site.perfReduced) try { flagSvg.setCurrentTime(0); } catch (err) {}
+        } else {
+          flagSvg.unpauseAnimations();
+        }
+      };
+      flagSvg.pauseAnimations();
+      watchVis(offMap, (vis) => { flagLive = vis; syncFlag(); });
+      onPerf(syncFlag);
+    }
+
     spots.forEach((s) => {
       btnOf(s).addEventListener('click', () => openSpot(s));
       $('.spot-x', s).addEventListener('click', () => closeSpot(true));
     });
     document.addEventListener('pointerdown', (e) => { if (cur && !e.target.closest('.spot-card, .spot-btn, .win')) closeSpot(); }); // a photo window keeps its card open
-    window.addEventListener('resize', () => { if (cur) placeCard(cur); });
+    window.addEventListener('resize', rafCoalesce(() => { if (cur) placeCard(cur); }));
 
     // "Click on one" in the text: the points bounce one after another along the trail
     $$('[data-map-ping]').forEach((el) => {

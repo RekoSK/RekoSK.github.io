@@ -197,3 +197,7 @@
 .ach-card.ach-card-sealed .ach-rar{background:none;color:#6b6b6b;animation:none}
 .ach-when{display:flex;align-items:flex-start;gap:8px;margin:14px 0 0;padding:10px 12px;border-radius:8px;border-left:3px solid #3a3a3a;background:#121212;font:600 14px/1.45 'Poppins',sans-serif;color:var(--gray)}
 .ach-when .ach-lock{flex:none;width:16px;height:16px;margin-top:2px;padding:0;stroke:#6b6b6b}
+html.perf-low .ach-chain.prog::after,html.perf-low .ach-card.lit .ach-hint-btn .ico{filter:none}
+html.perf-low .ach-card.r-legendary .ach-rar{animation:none!important;color:var(--rc);-webkit-background-clip:border-box;background-clip:border-box;background:none}
+html.perf-reduced .ach-card,html.perf-reduced .ach-card.r-legendary .ach-rar,html.perf-reduced .ach-toast,html.perf-reduced .ach-t-av img,html.perf-reduced .ach-t-time,html.perf-reduced .ach-reset.warn,html.perf-reduced .ach-reset.panic,html.perf-reduced .ach-banner.fade-in{animation:none}
+html.perf-reduced .ach-step.deny{animation:achDenyRed .9s ease-out}

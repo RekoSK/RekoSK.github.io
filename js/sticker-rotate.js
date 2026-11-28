@@ -2,7 +2,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, sfx, playSound, fadeSound, ui, board, eyesStk, tryMergeEyes, loaderCheck, armed } = site;
+  const { $, $$, sfx, playSound, fadeSound, ui, board, eyesStk, tryMergeEyes, loaderCheck, armed, rafCoalesce } = site;
 
   /* ---------- rotate handle: hover a sticker, grab the little arrow at its bottom-right corner and turn it ---------- */
   $$('.stk', board).forEach((el) => {
@@ -32,6 +32,16 @@ rekoSite.part((site) => {
     sh.style.setProperty('--hs', '0');
     el._handles = [h, sh];
     let sc = null;
+    const onScMove = rafCoalesce((cx, cy) => {
+      if (!sc) return;
+      const d = Math.hypot(cx - sc.c.x, cy - sc.c.y);
+      const z = Math.max(0.5, Math.min(2.5, sc.s0 * d / sc.d0));
+      el.style.setProperty('--sz', z.toFixed(3));
+      site.magSync?.(true, el);
+      const now = performance.now();
+      try { ui.motionMove(Math.abs(z - sc.ls) / Math.max(8, now - sc.lt) * 400, Math.min(1, (z - 0.5) / 2)); } catch (err) {}
+      sc.ls = z; sc.lt = now;
+    });
     sh.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.stopPropagation(); e.preventDefault();
@@ -40,46 +50,33 @@ rekoSite.part((site) => {
       sc = { id: e.pointerId, c, d0: Math.max(10, Math.hypot(e.clientX - c.x, e.clientY - c.y)), s0: parseFloat(el.style.getPropertyValue('--sz')) || 1, ls: 0, lt: performance.now() };
       sc.ls = sc.s0;
       sh.setPointerCapture(e.pointerId);
+      site.clearArmedRects?.();
       el.style.zIndex = String(++site.zTop);
       el.classList.add('scaling');
       try { ui.play('grab'); ui.motionStart(); } catch (err) {}
     });
     sh.addEventListener('pointermove', (e) => {
       if (!sc || sc.id !== e.pointerId) return;
-      const d = Math.hypot(e.clientX - sc.c.x, e.clientY - sc.c.y);
-      const z = Math.max(0.5, Math.min(2.5, sc.s0 * d / sc.d0));
-      el.style.setProperty('--sz', z.toFixed(3));
-      const now = performance.now();
-      try { ui.motionMove(Math.abs(z - sc.ls) / Math.max(8, now - sc.lt) * 400, Math.min(1, (z - 0.5) / 2)); } catch (err) {}
-      sc.ls = z; sc.lt = now;
+      onScMove(e.clientX, e.clientY);
     });
     const scEnd = (e) => {
       if (!sc || sc.id !== e.pointerId) return;
+      onScMove.flush();
       sc = null;
       el.classList.remove('scaling');
+      site.clearArmedRects?.();
+      site.magSync?.(false, el);
       try { ui.motionStop(); if (!(el === eyesStk && tryMergeEyes())) ui.play('drop'); } catch (err) {}
     };
     sh.addEventListener('pointerup', scEnd);
     sh.addEventListener('pointercancel', scEnd);
     let rot = null;
-    const ang = (e, c) => Math.atan2(e.clientY - c.y, e.clientX - c.x) * 180 / Math.PI;
-    h.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      e.stopPropagation(); e.preventDefault(); // don't start a drag
-      const r = el.getBoundingClientRect();
-      const c = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; // the centre doesn't move while rotating
-      const cur = parseFloat(el.style.getPropertyValue('--rot')) || parseFloat(getComputedStyle(el).getPropertyValue('--rot')) || 0;
-      rot = { id: e.pointerId, c, a0: ang(e, c), r0: cur };
-      h.setPointerCapture(e.pointerId);
-      el.style.zIndex = String(++site.zTop);
-      rot.la = rot.a0; rot.lt = performance.now();
-      el.classList.add('rotating');
-      try { ui.play('grab'); ui.motionStart(); } catch (err) {}
-    });
-    h.addEventListener('pointermove', (e) => {
-      if (!rot || rot.id !== e.pointerId) return;
-      const a = ang(e, rot.c);
+    const ang = (cx, cy, c) => Math.atan2(cy - c.y, cx - c.x) * 180 / Math.PI;
+    const onRotMove = rafCoalesce((cx, cy) => {
+      if (!rot) return;
+      const a = ang(cx, cy, rot.c);
       el.style.setProperty('--rot', (rot.r0 + a - rot.a0).toFixed(1) + 'deg');
+      site.magSync?.(true, el);
       if (el.classList.contains('stk-load')) loaderCheck(el); // starts loading as soon as it's turned far enough, no need to let go
       // a whoosh that follows how fast you turn; its pitch follows the sticker's angle
       const now = performance.now();
@@ -87,10 +84,31 @@ rekoSite.part((site) => {
       try { ui.motionMove(d / Math.max(8, now - rot.lt) * 6, (Math.sin(a * Math.PI / 180) + 1) / 2); } catch (err) {}
       rot.la = a; rot.lt = now;
     });
+    h.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation(); e.preventDefault(); // don't start a drag
+      const r = el.getBoundingClientRect();
+      const c = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; // the centre doesn't move while rotating
+      const cur = parseFloat(el.style.getPropertyValue('--rot')) || parseFloat(getComputedStyle(el).getPropertyValue('--rot')) || 0;
+      rot = { id: e.pointerId, c, a0: ang(e.clientX, e.clientY, c), r0: cur };
+      h.setPointerCapture(e.pointerId);
+      site.clearArmedRects?.();
+      el.style.zIndex = String(++site.zTop);
+      rot.la = rot.a0; rot.lt = performance.now();
+      el.classList.add('rotating');
+      try { ui.play('grab'); ui.motionStart(); } catch (err) {}
+    });
+    h.addEventListener('pointermove', (e) => {
+      if (!rot || rot.id !== e.pointerId) return;
+      onRotMove(e.clientX, e.clientY);
+    });
     const end = (e) => {
       if (!rot || rot.id !== e.pointerId) return;
+      onRotMove.flush();
       rot = null;
       el.classList.remove('rotating');
+      site.clearArmedRects?.();
+      site.magSync?.(false, el);
       if (el.classList.contains('stk-load')) loaderCheck(el);
       try { ui.motionStop(); ui.play('drop'); } catch (err) {}
     };

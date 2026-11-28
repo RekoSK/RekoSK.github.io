@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" fill="none">
+  <defs>
+    <linearGradient id="rc-grad" x1="120" y1="22" x2="120" y2="218" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffa868"/>
+      <stop offset="100%" stop-color="#ff7b52"/>
+    </linearGradient>
+  </defs>
+  <!-- Windows 4-pane logo in blue behind the ReCircles ring -->
+  <g fill="#00a4ef" stroke="#0b0b0b" stroke-width="3">
+    <rect x="18" y="18" width="95" height="95" rx="7"/>
+    <rect x="127" y="18" width="95" height="95" rx="7"/>
+    <rect x="18" y="127" width="95" height="95" rx="7"/>
+    <rect x="127" y="127" width="95" height="95" rx="7"/>
+  </g>
+  <!-- Crisp black separation outline around the ring -->
+  <circle cx="120" cy="120" r="65" stroke="#0b0b0b" stroke-width="49"/>
+  <!-- ReCircles ring -->
+  <circle cx="120" cy="120" r="65" stroke="url(#rc-grad)" stroke-width="37"/>
+</svg>

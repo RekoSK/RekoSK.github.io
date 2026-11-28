@@ -27,3 +27,6 @@
 @keyframes mIn{from{opacity:0;transform:translateY(-10px) scale(.98)}}
 
 .m-menu[hidden]{display:none}
+html.perf-low .nav-bg{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(11,11,11,.94)}
+html.perf-reduced .nav,html.perf-reduced .nbtn .ico,html.perf-reduced .brand,html.perf-reduced .nav-links a::after{transition:none!important}
+html.perf-reduced .m-menu{animation:none}

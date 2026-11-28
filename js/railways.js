@@ -2,7 +2,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, reduceMotion, ui, makeWin, toFront } = site;
+  const { $, $$, reduceMotion, ui, makeWin, toFront, rafCoalesce, onLayoutChange, onVisChange } = site;
 
   /* ---------- duhel_railways.run ----------
      Typing "duhel" in the About terminal opens this window: a 3×3 grid in the middle and ten Minecraft pieces redrawn
@@ -266,7 +266,7 @@ rekoSite.part((site) => {
     };
     const frame = (now) => {
       raf = 0;
-      if (win.hidden) return; // paused while it's closed; carries on where it was when reopened
+      if (win.hidden || document.hidden) return; // paused while closed or tab hidden
       const dt = Math.min(1 / 30, (now - last) / 1000 || 0);
       last = now;
       const busy = step(dt);
@@ -274,11 +274,13 @@ rekoSite.part((site) => {
       calm = busy || drag || (ride && ride.moving) ? 0 : calm + dt;
       if (calm < 0.6) raf = requestAnimationFrame(frame);
     };
-    function wake() { calm = 0; if (!raf && !win.hidden && W) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+    function wake() { calm = 0; if (!raf && !win.hidden && !document.hidden && W) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+    onVisChange((vis) => { if (vis && !win.hidden) wake(); });
 
     /* ----- dragging ----- */
-    let drag = null;
-    const local = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    let drag = null, stageRect = null;
+    onLayoutChange(() => { stageRect = null; });
+    const local = (cx, cy) => { const b = stageRect || (stageRect = stage.getBoundingClientRect()); return [cx - b.left, cy - b.top]; };
     const cellAt = (x, y) => { const cx = Math.floor((x - gx) / cs), cy = Math.floor((y - gy) / cs); return cx < 0 || cx > 2 || cy < 0 || cy > 2 ? -1 : cy * 3 + cx; };
     const fits = (it, c) => c >= 0 && (it === cart ? !!railAt(c) && !cells[c].cart : !cells[c].item);
     const hot = (c) => slots.forEach((s, i) => s.classList.toggle('hot', i === c));
@@ -301,10 +303,21 @@ rekoSite.part((site) => {
       it.el.classList.add('held');
       it.el.classList.remove('snap');
     };
+    const onMove = rafCoalesce((cx, cy) => {
+      if (!drag) return;
+      const it = drag.it, [px, py] = local(cx, cy), r = rad();
+      it.x = clamp(px + drag.ox, r, W - r); it.y = clamp(py + drag.oy, r, H - r); // it can't leave the window
+      drag.hist.push([performance.now(), it.x, it.y]);
+      if (drag.hist.length > 6) drag.hist.shift();
+      const c = cellAt(it.x, it.y);
+      hot(fits(it, c) ? c : -1);
+      draw(it);
+    });
     stage.addEventListener('pointerdown', (e) => {
       const el = e.target.closest('.rr-item');
       if (!el || e.button !== 0 || drag) return;
-      const it = items.find((x) => x.el === el), [px, py] = local(e);
+      stageRect = stage.getBoundingClientRect();
+      const it = items.find((x) => x.el === el), [px, py] = local(e.clientX, e.clientY);
       e.preventDefault();
       if (document.activeElement && document.activeElement.closest('.term')) document.activeElement.blur(); // leave the terminal, as a normal click would
       el.setPointerCapture(e.pointerId);
@@ -316,16 +329,11 @@ rekoSite.part((site) => {
     });
     stage.addEventListener('pointermove', (e) => {
       if (!drag || drag.id !== e.pointerId) return;
-      const it = drag.it, [px, py] = local(e), r = rad();
-      it.x = clamp(px + drag.ox, r, W - r); it.y = clamp(py + drag.oy, r, H - r); // it can't leave the window
-      drag.hist.push([performance.now(), it.x, it.y]);
-      if (drag.hist.length > 6) drag.hist.shift();
-      const c = cellAt(it.x, it.y);
-      hot(fits(it, c) ? c : -1);
-      draw(it);
+      onMove(e.clientX, e.clientY);
     });
     const drop = (e) => {
       if (!drag || drag.id !== e.pointerId) return;
+      onMove.flush();
       const it = drag.it, c = cellAt(it.x, it.y), h = drag.hist;
       drag = null;
       hot(-1);

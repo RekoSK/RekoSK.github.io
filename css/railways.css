@@ -1,7 +1,7 @@
 /* rekosk.dev: duhel_railways.run, the minecart minigame */
 /* ---------- duhel_railways.run (minigame window, opened by "duhel" in the terminal) ---------- */
 .rail-win{width:min(620px,94vw);height:min(520px,82vh)}
-.rr-stage{position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;--cs:60px}
+.rr-stage{position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;--cs:60px;contain:layout style paint}
 .rr-grid{position:absolute;left:0;top:0;z-index:1;display:grid;grid-template-columns:repeat(3,var(--cs));grid-template-rows:repeat(3,var(--cs));border-radius:10px;background:#171717;box-shadow:0 0 0 2px #0b0b0b,0 0 0 4px #2c2c2c,0 14px 30px rgba(0,0,0,.45)}
 .rr-grid i{margin:3px;border:1.5px dashed #2f2f2f;border-radius:7px;transition:background .2s,border-color .2s,scale .3s cubic-bezier(.34,1.56,.64,1)}
 .rr-grid i.hot{background:rgba(254,119,0,.13);border-color:var(--or);scale:1.04}
@@ -24,3 +24,8 @@
 .rr-glow{fill:rgba(255,50,35,.28);transform-origin:24px 14px;animation:rrFlicker 1.7s ease-in-out infinite}
 @keyframes rrFlicker{0%,100%{opacity:.75;scale:1}35%{opacity:1;scale:1.12}60%{opacity:.65;scale:.95}}
 @media (prefers-reduced-motion:reduce){.rr-glow{animation:none}.rr-rot,.rr-item.snap{transition:none}.rr-item.turn .rr-rot{animation:none}}
+.rail-win[hidden] .rr-glow{animation-play-state:paused}
+html.perf-low .rr-item.on .rr-rot,html.perf-low .rr-item.held .rr-rot,html.perf-low .rr-item.on.held .rr-rot{filter:none}
+html.perf-low .rr-glow{animation:none!important}
+html.perf-reduced .rr-glow,html.perf-reduced .rr-item.turn .rr-rot{animation:none}
+html.perf-reduced .rr-rot,html.perf-reduced .rr-item.snap{transition:none}

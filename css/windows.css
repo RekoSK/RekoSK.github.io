@@ -19,9 +19,10 @@
 @media (prefers-reduced-motion:reduce){.win-glitch,.win-glitch::before,.win-glitch::after{animation:none}}
 /* a video with its own music (data-music): three little bars dance next to its title while the tune plays */
 .win-tune{display:inline-flex;align-items:flex-end;gap:2px;height:11px;margin-left:9px;vertical-align:-1px;opacity:0;transition:opacity .4s}
-.win-tune i{width:3px;height:100%;border-radius:1px;background:#0b0b0b;transform-origin:50% 100%;scale:1 .3;animation:winTune .9s ease-in-out infinite alternate}
-.win-tune i:nth-child(2){animation-duration:.7s;animation-delay:-.3s}
-.win-tune i:nth-child(3){animation-duration:1.1s;animation-delay:-.6s}
+.win-tune i{width:3px;height:100%;border-radius:1px;background:#0b0b0b;transform-origin:50% 100%;scale:1 .3}
+.tune-live .photo-win.has-tune:not(.paused) .win-tune i{animation:winTune .9s ease-in-out infinite alternate}
+.tune-live .photo-win.has-tune:not(.paused) .win-tune i:nth-child(2){animation-duration:.7s;animation-delay:-.3s}
+.tune-live .photo-win.has-tune:not(.paused) .win-tune i:nth-child(3){animation-duration:1.1s;animation-delay:-.6s}
 .tune-live .photo-win.has-tune:not(.paused) .win-tune{opacity:1}
 @keyframes winTune{from{scale:1 .25}to{scale:1 1}}
 @media (prefers-reduced-motion:reduce){.win-tune i{animation:none;scale:1 .6}}
@@ -37,7 +38,7 @@
 .win-rz[data-d=ne]{top:0;right:0;cursor:nesw-resize}.win-rz[data-d=sw]{bottom:0;left:0;cursor:nesw-resize}
 .win-rz[data-d=nw]{top:0;left:0;cursor:nwse-resize}.win-rz[data-d=se]{bottom:0;right:0;cursor:nwse-resize}
 .win.sizing{user-select:none}
-.win-view{flex:1;min-height:0;overflow:auto;background:radial-gradient(rgba(255,255,255,.04) 1px,transparent 1.5px) 0 0/14px 14px,#121212}
+.win-view{flex:1;min-height:0;overflow:auto;contain:layout style paint;background:radial-gradient(rgba(255,255,255,.04) 1px,transparent 1.5px) 0 0/14px 14px,#121212}
 
 /* map polaroids that open a photo window (see "photo windows" in js/photo-windows.js): 3 per row, wrapping */
 .pola-grid{flex-wrap:wrap;row-gap:12px;overflow:visible}
@@ -115,3 +116,10 @@ button.pola-img:hover .find-svg{scale:1.08}
 
 /* a link in a map card (Geocaching.com): highlighted like "waypoints", wraps with the text */
 .spot-card a.fill-hover{display:inline;white-space:normal;text-decoration:none}
+.win[hidden] .win-glitch,.win[hidden] .win-glitch::before,.win[hidden] .win-glitch::after{animation-play-state:paused}
+html.perf-low .find-ring{filter:none}
+html.perf-low .win-glitch,html.perf-low .win-glitch::before,html.perf-low .win-glitch::after,html.perf-low .win-tune i,html.perf-low .photo-win:not(.paused) .vid-knob{animation:none!important}
+html.perf-reduced .win-glitch,html.perf-reduced .win-glitch::before,html.perf-reduced .win-glitch::after,html.perf-reduced .win.nudge,html.perf-reduced .vid-bar,html.perf-reduced .vid-bar.looped .vid-line,html.perf-reduced .photo-win:not(.paused) .vid-knob,html.perf-reduced .tune-live .photo-win.has-tune:not(.paused) .win-tune i{animation:none!important}
+html.perf-reduced .win-tune i{scale:1 .6}
+html.perf-reduced button.pola-img img{transition:none}
+html.perf-reduced .vid-btn .i-play,html.perf-reduced .vid-btn .i-pause{transition:opacity .2s}

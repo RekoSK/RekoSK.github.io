@@ -95,3 +95,5 @@
 .gc-log.gc-open-able{pointer-events:auto;cursor:zoom-in;transition:scale .25s cubic-bezier(.34,1.56,.64,1)}
 .gc-log.gc-open-able:hover{scale:1.1}
 .gc-log:focus-visible{outline:2px dashed var(--or);outline-offset:4px}
+html.perf-low .map-nail,html.perf-low .map-needle.loose,html.perf-low .map-needle.drag,html.perf-low .gc-cache,html.perf-low .gc-log{filter:none}
+html.perf-reduced .photo-view.bh-final img,html.perf-reduced .photo-view.bh-final::before,html.perf-reduced .photo-view.bh-final::after{animation:none}

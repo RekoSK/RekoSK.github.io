@@ -18,3 +18,7 @@
 .foot-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;max-width:1280px;margin:0 auto;font-size:14px;color:var(--gray)}
 
 @media (prefers-reduced-motion: reduce){.badge,.ct-mark{animation:none!important}.sr{animation:none!important}}
+#contact:not(.sec-paused) .ct-mark{will-change:transform}
+#contact.sec-paused .ct-mark{animation-play-state:paused}
+html.perf-low .ct-mark{animation:none!important;will-change:auto}
+html.perf-reduced .badge,html.perf-reduced .ct-mark,html.perf-reduced .sr{animation:none!important;will-change:auto}

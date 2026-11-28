@@ -4,9 +4,23 @@
 
 rekoSite.part((site) => {
   const {
-    $$, reduceMotion, GREETINGS, gWord, buildWord, soundBtn, sndHint, ui, toTop, startIntro, finishIntro, logoBtn,
-    menuBtn, menu, offMap, sizeIntro,
+    $, $$, reduceMotion, GREETINGS, gWord, buildWord, soundBtn, sndHint, ui, toTop, startIntro, finishIntro, logoBtn,
+    menuBtn, menu, offMap, sizeIntro, watchVis,
   } = site;
+
+  // Pause offscreen / background-tab decorative animations per section
+  ['about', 'offline', 'projects', 'contact'].forEach((id) => {
+    const sec = $('#' + id);
+    if (sec) sec.classList.add('sec-paused');
+  });
+  ['top', 'about', 'offline', 'projects', 'contact'].forEach((id) => {
+    const sec = $('#' + id);
+    if (sec) watchVis(sec, (vis) => sec.classList.toggle('sec-paused', !vis));
+  });
+  if (offMap) {
+    offMap.classList.add('map-paused');
+    watchVis(offMap, (vis) => offMap.classList.toggle('map-paused', !vis));
+  }
 
   // lets the map's grass, the fish and the reels (js/meadow.js, fish.js, reels.js) play the site's sounds; the fish's own sounds go quiet while the speaker is in the lake
   site.playSfx = (name, a, b2) => (/^fish/.test(name) && offMap && offMap.classList.contains('lake-muted') ? null : ui.play(name, a, b2));

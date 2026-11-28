@@ -482,7 +482,8 @@
 
   // the boss: the six Reko logo pieces (4 brush corners + 2 eyes), rasterized onto a 100x98 pixel grid and drawn 2x,
   // so the smooth logo becomes a crisp pixel sprite like the game's monsters
-  const PIECES = [1, 2, 3, 4, 5, 6].map((i) => { const im = new Image(); im.src = `assets/logo/reko-piece-${i}.svg`; return im; });
+  // (loaded from js/logo-pieces.js as data URLs, so their pixels stay readable when the page is opened from the disk)
+  const PIECES = [1, 2, 3, 4, 5, 6].map((i) => { const im = new Image(); im.src = (self.REKO_PIECES || [])[i - 1] || `assets/logo/reko-piece-${i}.svg`; return im; });
   const BW = 100, BH = 98, BOSS = { x: 320, y: 124 }; // sprite grid, and the logo's centre on screen
   let sprites = null;
   function tint(src, rgb) {

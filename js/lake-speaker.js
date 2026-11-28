@@ -2,7 +2,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, reduceMotion, soundBtn, setSound, renderSound, ui } = site;
+  const { $, reduceMotion, soundBtn, setSound, renderSound, ui, rafCoalesce, onLayoutChange } = site;
   site.share({ lake: () => lake });
 
   /* ---------- the speaker in the lake ----------
@@ -16,7 +16,8 @@ rekoSite.part((site) => {
     const map = $('#offMap'), stage = map && $('.map-stage', map);
     const lakeG = map && $('.map-art g[transform="translate(-163 -81)"]', map), lakeP = lakeG && lakeG.querySelector('path');
     const ico = $('.ico', soundBtn);
-    let st = 'idle', drag = null, fly = null, badge = null, rings = [], eat = false, aim = false;
+    let st = 'idle', drag = null, fly = null, badge = null, rings = [], eat = false, aim = false, lakeInvCtm = null;
+    onLayoutChange(() => { lakeInvCtm = null; });
     const anim = (el, kf, o) => (reduceMotion ? Promise.resolve() : el.animate(kf, o).finished.catch(() => {}));
     const ctr = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
     const size = () => Math.max(34, stage.getBoundingClientRect().width * 0.085);
@@ -33,8 +34,12 @@ rekoSite.part((site) => {
     function overLake(x, y) {
       if (!lakeP) return false;
       try {
-        const m = lakeP.getScreenCTM();
-        return !!m && lakeP.isPointInFill(new DOMPoint(x, y).matrixTransform(m.inverse()));
+        if (!lakeInvCtm) {
+          const m = lakeP.getScreenCTM();
+          if (!m) return false;
+          lakeInvCtm = m.inverse();
+        }
+        return lakeP.isPointInFill(new DOMPoint(x, y).matrixTransform(lakeInvCtm));
       } catch (err) { return false; }
     }
     // the middle of the lake, in % of the map
@@ -63,18 +68,18 @@ rekoSite.part((site) => {
       if (fly) fly.classList.toggle('aim', on);
       if (on) ui.play('sndAim');
     }
-    function start(e) {
-      drag.on = true; st = 'drag';
+    function start(cx, cy) {
+      drag.on = true; st = 'drag'; lakeInvCtm = null;
       const d = size(), [x, y] = ctr(ico);
-      fly = makeFly(e.clientX, e.clientY, d, false);
+      fly = makeFly(cx, cy, d, false);
       soundBtn.classList.add('snd-out');
       document.documentElement.classList.add('snd-dragging');
       ui.play('sndGrab');
-      anim(fly, [bare(17 / d, x - e.clientX, y - e.clientY), full()], { duration: 180, easing: 'cubic-bezier(.3,.7,.4,1)' });
+      anim(fly, [bare(17 / d, x - cx, y - cy), full()], { duration: 180, easing: 'cubic-bezier(.3,.7,.4,1)' });
     }
-    function move(e) {
-      fly.style.left = e.clientX + 'px'; fly.style.top = e.clientY + 'px';
-      aimAt(overLake(e.clientX, e.clientY));
+    function move(cx, cy) {
+      aimAt(overLake(cx, cy));
+      fly.style.left = cx + 'px'; fly.style.top = cy + 'px';
     }
     // fly the floating icon home into the button (from x, y), then show the real one again
     async function home(x, y, d) {
@@ -144,6 +149,11 @@ rekoSite.part((site) => {
       await home(x, y, d);
     }
     if (!map || !stage || !lakeP || !ico) return { out: () => false, back() {}, click: () => false };
+    const onMove = rafCoalesce((cx, cy) => {
+      if (!drag) return;
+      if (!drag.on) { if (Math.hypot(cx - drag.x0, cy - drag.y0) < 6) return; start(cx, cy); }
+      move(cx, cy);
+    });
     soundBtn.addEventListener('pointerdown', (e) => {
       if (!site.soundOn || st !== 'idle' || e.button !== 0) return;
       e.preventDefault(); // no text selection / image drag; the click still comes
@@ -151,11 +161,11 @@ rekoSite.part((site) => {
     });
     window.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      if (!drag.on) { if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6) return; start(e); }
-      move(e);
-    });
+      onMove(e.clientX, e.clientY);
+    }, { passive: true });
     const up = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
+      onMove.flush();
       const d = drag; drag = null;
       if (!d.on) return;
       eat = true; setTimeout(() => { eat = false; }, 0); // the click this release makes on the button is not a toggle

@@ -2,7 +2,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, reduceMotion, ui } = site;
+  const { $, $$, reduceMotion, ui, onLayoutChange } = site;
   site.share({ wireLog: () => wireLog, scScrape: () => scScrape, scLift: () => scLift });
 
   /* ---------- the logbook, opened ----------
@@ -190,7 +190,8 @@ rekoSite.part((site) => {
   const SC_W = 600, SC_H = 180;
   const LB_END = '<div class="lb-note lb-sc lb-zoomable" role="button" tabindex="0" aria-label="Zoom in on the secret codes"><b>SECRET CODES</b><em>for the terminal</em>'
     + `<span class="sc-box"><span class="sc-txt">duhel<br>rekoboss</span><canvas class="sc-foil" width="${SC_W}" height="${SC_H}" aria-hidden="true"></canvas></span></div>`;
-  const SC = { mask: null, tex: null, last: null, live: null, t: 0 };
+  const SC = { mask: null, tex: null, last: null, live: null, t: 0, cv: null, rect: null };
+  onLayoutChange(() => { SC.rect = null; });
   function scInit() {
     if (SC.mask) return;
     SC.mask = Object.assign(document.createElement('canvas'), { width: SC_W, height: SC_H });
@@ -227,9 +228,23 @@ rekoSite.part((site) => {
   // the carried coin moved over the open logbook: x, y = where its edge touches (screen), speed in px per ms
   function scScrape(x, y, speed) {
     const reach = SC.live && SC.live(); // set by openLog: the foil copy showing right now (none mid-turn or covered)
-    const cv = reach && reach.find((c) => { const r = c.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+    let cv = null, r = null;
+    if (reach && reach.length) {
+      if (SC.cv && reach.includes(SC.cv) && SC.rect) {
+        const cr = SC.rect;
+        if (x >= cr.left && x <= cr.right && y >= cr.top && y <= cr.bottom) { cv = SC.cv; r = cr; }
+      }
+      if (!cv) {
+        for (let i = 0; i < reach.length; i++) {
+          const c0 = reach[i], cr = c0.getBoundingClientRect();
+          if (x >= cr.left && x <= cr.right && y >= cr.top && y <= cr.bottom) {
+            cv = SC.cv = c0; r = SC.rect = cr; break;
+          }
+        }
+      }
+    }
     if (!cv) { scLift(); return; }
-    const r = cv.getBoundingClientRect(), k = SC_W / r.width;
+    const k = SC_W / r.width;
     const px = (x - r.left) * k, py = (y - r.top) * SC_H / r.height, rad = 9 * k;
     const c = SC.mask.getContext('2d');
     const bare = c.getImageData(Math.min(SC_W - 1, px | 0), Math.min(SC_H - 1, py | 0), 1, 1).data[3] > 200; // already scraped here
@@ -245,7 +260,7 @@ rekoSite.part((site) => {
     }
     SC.last = { cv, px, py };
     scRender();
-    scCheck(cv);
+    scCheck(cv, r);
     if (site.coin) site.coin.el.classList.add('foil');
     try { ui.foilMove(speed, bare); } catch (err) {}
     if (!bare) scFlakes(x, y, speed);
@@ -254,13 +269,13 @@ rekoSite.part((site) => {
   // .sc-txt is one code; the line's text box, measured on the copy just scraped, must be at least SC_READ bare)
   const SC_READ = 0.9;
   let scFound = false, scCheckT = 0;
-  function scCheck(cv) {
+  function scCheck(cv, r = cv.getBoundingClientRect()) {
     const now = performance.now();
     if (scFound || now - scCheckT < 120) return;
     scCheckT = now;
     const txt = $('.sc-txt', cv.parentNode);
     if (!txt) return;
-    const r = cv.getBoundingClientRect(), kx = SC_W / r.width, ky = SC_H / r.height, c = SC.mask.getContext('2d');
+    const kx = SC_W / r.width, ky = SC_H / r.height, c = SC.mask.getContext('2d');
     const read = [...txt.childNodes].filter((n) => n.nodeType === 3 && n.data.trim()).some((n) => {
       const rg = document.createRange();
       rg.selectNodeContents(n);
@@ -278,13 +293,15 @@ rekoSite.part((site) => {
   // the coin left the foil (or was let go)
   function scLift() {
     SC.last = null;
+    SC.cv = null;
+    SC.rect = null;
     if (site.coin) site.coin.el.classList.remove('foil');
     try { ui.foilStop(); } catch (err) {}
   }
   // little silver flakes of foil curling off the coin's edge and falling away
   function scFlakes(x, y, speed) {
     const now = performance.now();
-    if (reduceMotion || now - SC.t < 28) return;
+    if (site.perfLow || site.perfReduced || now - SC.t < 28) return;
     SC.t = now;
     const n = 1 + Math.floor(Math.random() * Math.min(3, 1 + speed * 2));
     for (let i = 0; i < n; i++) {

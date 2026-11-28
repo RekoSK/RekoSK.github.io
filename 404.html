@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<script>/* GitHub Pages serves this page for every missing URL, at any depth (/a/b/c), so every path below is resolved
+   from the site root. Opened as the file itself (…/404.html, e.g. locally or in the artifact) it resolves from its own folder. */
+if (/\/404\.html$/.test(location.pathname)) document.querySelector('base').href = './';</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>404 — rekosk.dev</title>
+<meta name="description" content="This page doesn't exist on rekosk.dev.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0b0b">
+<link rel="icon" type="image/svg+xml" href="assets/logo/reko-logo.svg">
+<link rel="apple-touch-icon" href="assets/logo/apple-touch-icon.png">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/buttons.css">
+<link rel="stylesheet" href="css/performance.css">
+<link rel="stylesheet" href="css/not-found.css">
+</head>
+<body>
+<!-- the 404 page: GitHub Pages shows it for any URL that doesn't exist. Same look as the mobile heads-up
+     (performance/, css/performance.css), with two buttons. Saves nothing. -->
+<main class="rk pf nf" id="app">
+  <div class="pf-in">
+    <img class="pf-logo" src="assets/logo/reko-logo.svg" alt="Reko" draggable="false">
+    <h1 class="pf-h sec-title"><span class="sec-brush" aria-hidden="true"></span>404</h1>
+    <p class="pf-p">How did you even get here?</p>
+    <div class="nf-btns pf-ok">
+      <a class="btn btn-or" id="nfHome" href="./">Take me home <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></a>
+      <button class="btn btn-ghost" id="nfBack" type="button">Go back</button>
+    </div>
+  </div>
+</main>
+<script src="js/not-found.js"></script>
+</body>
+</html>

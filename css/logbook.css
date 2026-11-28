@@ -80,3 +80,7 @@
 .gc-lid{transform-box:view-box;transform-origin:90px 22px}
 .gc-dirt{width:6px;height:6px;border-radius:50%;background:#7a5230;border:1.5px solid #0b0b0b;z-index:7}
 .bh-stk.gc-busy{pointer-events:none}
+html.perf-low .lb-dim{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(5,5,5,.86)}
+html.perf-low .lb-book,html.perf-low .lb-ink,html.perf-low .lb-sk{filter:none}
+html.perf-reduced .lb-book,html.perf-reduced .lb-leaf,html.perf-reduced .lb-dim{transition:none}
+html.perf-reduced .bh-coin.foil svg{animation:none}

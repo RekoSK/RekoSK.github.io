@@ -1,6 +1,6 @@
 /* rekosk.dev: the hero: logo, intro, greeting and the "Reko" morph */
 /* hero */
-.hero{--px:0;--py:0;position:relative;height:var(--H);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:72px var(--gut) 24px;text-align:center;overflow:hidden;isolation:isolate}
+.hero{position:relative;height:var(--H);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:72px var(--gut) 24px;text-align:center;overflow:hidden;isolation:isolate}
 .hero-bg{position:absolute;inset:0;z-index:-3;background:radial-gradient(rgba(255,255,255,.05) 1px,transparent 1.6px) 0 0/16px 16px,var(--ink)}
 .hero-bg::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 85% at 50% 32%,transparent 42%,rgba(0,0,0,.85) 100%)}
 
@@ -9,7 +9,7 @@
 /* once the intro lands, the logo dims and fades to black at the bottom so the text on top stays readable */
 /* --lgf: how strongly the logo fades to black at the bottom (0 = none, 1 = full).
    Registered so it can animate; JS blends it out while the logo flies into the "R". */
-@property --lgf{syntax:'<number>';inherits:true;initial-value:0}
+@property --lgf{syntax:'<number>';inherits:false;initial-value:0}
 .lg-poke{--lgf:0;transition:opacity 1.4s ease,--lgf 1.4s ease;
   -webkit-mask-image:linear-gradient(to bottom,#000 34%,rgba(0,0,0,calc(1 - var(--lgf) * .75)) 71%,rgba(0,0,0,calc(1 - var(--lgf) * .92)) 100%);
   mask-image:linear-gradient(to bottom,#000 34%,rgba(0,0,0,calc(1 - var(--lgf) * .75)) 71%,rgba(0,0,0,calc(1 - var(--lgf) * .92)) 100%)}
@@ -33,7 +33,6 @@
 .pc-5,.pc-5 .look,.pc-5 .wink{transform-origin:41.8% 42.6%}
 .pc-6,.pc-6 .look,.pc-6 .wink{transform-origin:56.5% 41.5%}
 .look{transition:transform .3s cubic-bezier(.2,.8,.2,1)}
-.ph-done .look{transform:translate(var(--ex,0%),var(--ey,0%))}
 .ph-done .logo-btn:hover .pc{transform:translate(calc(var(--fx) * -.1),calc(var(--fy) * -.1))}
 .ph-done .logo-btn:active .pc{transform:translate(calc(var(--fx) * -.2),calc(var(--fy) * -.2)) scale(.94);transition-duration:.15s}
 
@@ -86,8 +85,9 @@
 .gn-ch.sw{width:var(--iw)}
 /* sizes/offsets copied from the real wordmark proportions (logo height = .86em) */
 .gn-ch:nth-child(1){--iw:.877em}.gn-ch:nth-child(2){--iw:.437em}.gn-ch:nth-child(3){--iw:.409em}.gn-ch:nth-child(4){--iw:.498em}
-.gn-t{display:inline-block;transition:opacity .8s ease,transform .9s cubic-bezier(.4,0,.2,1);will-change:opacity,transform}
-.gn-i{position:absolute;left:50%;bottom:.17em;width:auto;max-width:none;opacity:0;transform:translateX(-50%) scale(.85);pointer-events:none;transition:opacity .8s ease,transform .9s cubic-bezier(.4,0,.2,1);will-change:opacity,transform}
+.gn-t{display:inline-block;transition:opacity .8s ease,transform .9s cubic-bezier(.4,0,.2,1)}
+.gn-i{position:absolute;left:50%;bottom:.17em;width:auto;max-width:none;opacity:0;transform:translateX(-50%) scale(.85);pointer-events:none;transition:opacity .8s ease,transform .9s cubic-bezier(.4,0,.2,1)}
+.holding .gn-t,.holding .gn-i,.gn-ch.sw .gn-t,.gn-ch.sw .gn-i{will-change:opacity,transform}
 .gn-i-r{height:.86em;bottom:.147em;visibility:hidden} /* placeholder: the real big logo flies in here */.gn-i-e{height:.868em;bottom:.157em}.gn-i-k{height:.934em;bottom:.115em}.gn-i-o{height:.607em;bottom:.18em}
 .gn-ch.sw .gn-t{opacity:0;transform:scale(.88)}
 .gn-ch.sw .gn-i{opacity:1;transform:translateX(-50%) scale(1)}
@@ -182,3 +182,11 @@
 
 .ph-done .skip{display:none}
 .g-word{min-height:1em}
+@keyframes chInLow{from{opacity:0;transform:translateY(.5em) rotate(12deg) scale(.4)}}
+@keyframes chOutLow{to{opacity:0;transform:translateY(-.45em) rotate(-10deg) scale(.7)}}
+html.perf-low .g-in::before{animation:none}
+html.perf-low .g-in .g-ch{animation-name:chInLow}
+html.perf-low .g-out .g-ch{animation-name:chOutLow}
+#top.sec-paused .g-in::before,#top.sec-paused .g-ch{animation-play-state:paused}
+html.perf-reduced .g-in::before,html.perf-reduced .g-in .g-ch,html.perf-reduced .g-out .g-ch{animation:none}
+html.perf-reduced .lg-poke,html.perf-reduced .pc,html.perf-reduced .look,html.perf-reduced .gn-ch,html.perf-reduced .gn-t,html.perf-reduced .gn-i,html.perf-reduced .g-ul path{transition:none}

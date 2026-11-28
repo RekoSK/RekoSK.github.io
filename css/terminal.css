@@ -3,7 +3,7 @@
    right column on wide screens (vertically centred on the box), under the distro logos when the About section is one column */
 .now-linux{position:relative}
 .term{display:none}
-.now-linux.open .term{display:block;width:min(100%,280px);aspect-ratio:16 / 10;margin-top:6px;padding:12px 14px;border:2px solid var(--or);border-radius:12px;background:rgba(58,38,34,.55);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 10px 30px rgba(0,0,0,.35);overflow-y:auto;scrollbar-width:none;cursor:text;animation:favPop .45s cubic-bezier(.34,1.56,.64,1)}
+.now-linux.open .term{display:block;width:min(100%,280px);aspect-ratio:16 / 10;margin-top:6px;padding:12px 14px;border:2px solid var(--or);border-radius:12px;background:rgba(58,38,34,.55);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 10px 30px rgba(0,0,0,.35);overflow-y:auto;scrollbar-width:none;cursor:text;contain:layout style;animation:favPop .45s cubic-bezier(.34,1.56,.64,1)}
 @media (min-width:901px){.now-linux.open .term{position:absolute;z-index:3;left:calc(100% + clamp(32px,5vw,72px));top:50%;translate:0 -50%;width:min(100%,340px);margin:0}}
 .term-line{display:flex;align-items:center;gap:8px}
 .term-pill{display:flex;align-items:center;height:20px}
@@ -75,3 +75,6 @@ html.pwr-lock,html.pwr-lock body{overflow:hidden;overscroll-behavior:none}
 .term-rm{display:flex;flex-direction:column;margin-top:6px;font:500 10.5px/15px 'JetBrains Mono',monospace;color:#8f8f8f;white-space:pre-wrap;word-break:break-all}
 .term-rm .d{color:var(--fog)}
 .term-rm .e{color:#ff4d4d}
+#about.sec-paused .term-caret::after{animation-play-state:paused}
+html.perf-low .now-linux.open .term{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(42,27,24,.92)}
+html.perf-reduced .term-caret::after,html.perf-reduced .pwr-caret{animation:none}

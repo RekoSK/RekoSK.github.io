@@ -2,7 +2,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { ui } = site;
+  const { ui, rafCoalesce, onLayoutChange, onVisChange } = site;
   site.share({ vidBar: () => vidBar });
 
   /* the control bar for a clip (photo windows' videos): the clip toggles play / pause on a click
@@ -30,7 +30,7 @@ rekoSite.part((site) => {
       '<svg class="vl-fg" viewBox="0 0 400 20" preserveAspectRatio="none" aria-hidden="true"><path d="M3 10.6C70 8.9 130 11.6 200 9.9S330 9.1 397 10.4"/></svg>' +
       '<span class="vid-ghost"></span><span class="vid-pos"><span class="vid-knob"></span></span></div></div>';
     place(cb);
-    const vbtn = cb.querySelector('.vid-btn'), track = cb.querySelector('.vid-track'), line = cb.querySelector('.vid-line'), tNow = cb.querySelector('.vid-time b'), tAll = cb.querySelector('.vid-time i');
+    const vbtn = cb.querySelector('.vid-btn'), track = cb.querySelector('.vid-track'), line = cb.querySelector('.vid-line'), vlFg = cb.querySelector('.vl-fg'), vidPos = cb.querySelector('.vid-pos'), vidGhost = cb.querySelector('.vid-ghost'), tNow = cb.querySelector('.vid-time b'), tAll = cb.querySelector('.vid-time i');
     const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
     let shown = '';
     // smooth: a video only reports its time once per frame of the clip (some browsers just ~4x a second), so while it plays
@@ -46,13 +46,22 @@ rekoSite.part((site) => {
       }
       disp = t;
       const p = d ? Math.min(1, t / d) : 0;
-      cb.style.setProperty('--p', (p * 100).toFixed(4) + '%');
+      vlFg.style.clipPath = `inset(-6px ${((1 - p) * 100).toFixed(4)}% -6px -6px)`;
+      vidPos.style.transform = `translateX(${(p * 100).toFixed(4)}%)`;
       const s = fmt(ct);
       if (s !== shown) { shown = s; tNow.textContent = s; track.setAttribute('aria-valuenow', Math.floor(vid.currentTime)); track.setAttribute('aria-valuetext', s); }
     };
     let raf = 0;
-    const loop = () => { paint(true); raf = host.isConnected && !vid.paused ? requestAnimationFrame(loop) : 0; };
-    vid.addEventListener('play', () => { vbtn.setAttribute('aria-label', 'Pause'); if (!raf) raf = requestAnimationFrame(loop); });
+    const loop = () => {
+      paint(true);
+      raf = host.isConnected && !vid.paused && !document.hidden ? requestAnimationFrame(loop) : 0;
+    };
+    const offVis = onVisChange((vis) => {
+      if (vis && host.isConnected && !vid.paused && !raf) raf = requestAnimationFrame(loop);
+      else if (!vis && raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (!host.isConnected) offVis();
+    });
+    vid.addEventListener('play', () => { vbtn.setAttribute('aria-label', 'Pause'); if (!raf && !document.hidden) raf = requestAnimationFrame(loop); });
     vid.addEventListener('pause', () => { vbtn.setAttribute('aria-label', 'Play'); paint(); });
     vid.addEventListener('loadedmetadata', () => { tAll.textContent = '/ ' + fmt(vid.duration); track.setAttribute('aria-valuemax', Math.floor(vid.duration)); paint(); });
     vid.addEventListener('seeked', paint);
@@ -63,10 +72,26 @@ rekoSite.part((site) => {
     });
     vbtn.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
     // drag / click the line to jump; the clip holds still while you scrub and carries on as it was afterwards
-    const at = (x) => { const r = line.getBoundingClientRect(); return Math.max(0, Math.min(1, (x - r.left) / r.width)); };
+    let lineRect = null;
+    onLayoutChange(() => { lineRect = null; });
+    const at = (x) => {
+      const r = lineRect || (lineRect = line.getBoundingClientRect());
+      return r.width ? Math.max(0, Math.min(1, (x - r.left) / r.width)) : 0;
+    };
     let scrub = null;
+    const onTrackMove = rafCoalesce((cx, pid) => {
+      const p = at(cx);
+      vidGhost.style.left = (p * 100).toFixed(2) + '%';
+      if (!scrub || scrub.id !== pid) return;
+      const now = performance.now(), speed = Math.abs(cx - scrub.x) / Math.max(8, now - scrub.t);
+      scrub.x = cx; scrub.t = now;
+      vid.currentTime = p * vid.duration; paint();
+      try { ui.scrapeMove(speed); } catch (err) {}
+    });
+    track.addEventListener('pointerenter', () => { lineRect = line.getBoundingClientRect(); });
     track.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('.vid-btn') || !vid.duration) return;
+      lineRect = line.getBoundingClientRect();
       scrub = { id: e.pointerId, was: !vid.paused, x: e.clientX, t: performance.now() };
       track.setPointerCapture(e.pointerId);
       cb.classList.add('scrubbing');
@@ -75,16 +100,10 @@ rekoSite.part((site) => {
       try { ui.play('grab'); ui.scrapeStart(); } catch (err) {}
       e.preventDefault(); e.stopPropagation();
     });
-    track.addEventListener('pointermove', (e) => {
-      cb.style.setProperty('--g', (at(e.clientX) * 100).toFixed(2) + '%');
-      if (!scrub || scrub.id !== e.pointerId) return;
-      const now = performance.now(), speed = Math.abs(e.clientX - scrub.x) / Math.max(8, now - scrub.t);
-      scrub.x = e.clientX; scrub.t = now;
-      vid.currentTime = at(e.clientX) * vid.duration; paint();
-      try { ui.scrapeMove(speed); } catch (err) {}
-    });
+    track.addEventListener('pointermove', (e) => onTrackMove(e.clientX, e.pointerId));
     const unscrub = (e) => {
       if (!scrub || scrub.id !== e.pointerId) return;
+      onTrackMove.flush();
       const was = scrub.was; scrub = null;
       cb.classList.remove('scrubbing');
       try { ui.scrapeStop(); ui.play('tick', 2200, 0.05); } catch (err) {}

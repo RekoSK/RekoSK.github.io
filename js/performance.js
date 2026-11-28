@@ -5,7 +5,22 @@
 
 (() => {
   const OK_KEY = 'reko-mobile-ok';
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const docEl = document.documentElement;
+  const rmQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let reduceMotion = !!(rmQuery && rmQuery.matches);
+  const hwLow = (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4) ||
+    (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4);
+  const syncPerf = () => {
+    docEl.classList.toggle('perf-reduced', reduceMotion);
+    docEl.classList.toggle('perf-low', hwLow || reduceMotion);
+  };
+  syncPerf();
+  if (rmQuery && rmQuery.addEventListener) {
+    rmQuery.addEventListener('change', (e) => { reduceMotion = e.matches; syncPerf(); });
+  }
+  if (document.hidden) docEl.classList.add('tab-hidden');
+  document.addEventListener('visibilitychange', () => docEl.classList.toggle('tab-hidden', document.hidden));
+
   let soundOn = true;
   try { soundOn = localStorage.getItem('reko-sound') !== 'off'; } catch (err) { /* storage blocked */ }
 
@@ -59,18 +74,33 @@
   btn.addEventListener('animationend', () => btn.classList.add('in'), { once: true });
 
   // magnetic pill, like every .btn on the site (js/page.js)
-  btn.addEventListener('mousemove', (e) => {
-    const r = btn.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let rect = null, raf = 0, mx = 0, my = 0;
+  const clearRect = () => { rect = null; };
+  window.addEventListener('resize', clearRect, { passive: true });
+  window.addEventListener('scroll', clearRect, { passive: true });
+  const apply = () => {
+    raf = 0;
+    const r = rect || (rect = btn.getBoundingClientRect());
+    if (!r.width || !r.height) return;
+    const x = mx - r.left, y = my - r.top;
     btn.style.setProperty('--mx', ((x - r.width / 2) * 0.22).toFixed(1) + 'px');
     btn.style.setProperty('--my', ((y - r.height / 2) * 0.3).toFixed(1) + 'px');
     btn.style.setProperty('--hx', x.toFixed(0) + 'px');
     btn.style.setProperty('--hy', y.toFixed(0) + 'px');
+  };
+  btn.addEventListener('mousemove', (e) => {
+    mx = e.clientX; my = e.clientY;
+    if (!raf) raf = requestAnimationFrame(apply);
   });
-  btn.addEventListener('mouseleave', () => { btn.style.setProperty('--mx', '0px'); btn.style.setProperty('--my', '0px'); });
-  btn.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') play('tick'); });
+  btn.addEventListener('mouseleave', () => {
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    rect = null;
+    btn.style.setProperty('--mx', '0px'); btn.style.setProperty('--my', '0px');
+  });
+  btn.addEventListener('pointerenter', (e) => { rect = btn.getBoundingClientRect(); if (e.pointerType === 'mouse') play('tick'); });
   // touch: the black circle grows from where the finger landed
   btn.addEventListener('pointerdown', (e) => {
-    const r = btn.getBoundingClientRect();
+    const r = rect || (rect = btn.getBoundingClientRect());
     btn.style.setProperty('--hx', (e.clientX - r.left).toFixed(0) + 'px');
     btn.style.setProperty('--hy', (e.clientY - r.top).toFixed(0) + 'px');
   });

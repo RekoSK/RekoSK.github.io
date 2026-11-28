@@ -22,7 +22,11 @@ rekoSite.part((site) => {
     heartShatter: new Audio('assets/sound/heart-shatter.mp3') // ...and the exact shatter from it
   };
   let audioReady = false;
-  Object.values(sfx).forEach((a) => { a.preload = 'auto'; });
+  sfx.intro.preload = 'auto';
+  ['poke', 'blink', 'heartCrack', 'heartShatter'].forEach((k) => { sfx[k].preload = 'none'; });
+  document.addEventListener('reko:intro-done', () => {
+    ['poke', 'blink', 'heartCrack', 'heartShatter'].forEach((k) => { sfx[k].preload = 'auto'; });
+  }, { once: true });
   sfx.intro.addEventListener('canplaythrough', () => { audioReady = true; }, { once: true });
   sfx.intro.addEventListener('error', () => { audioReady = true; }, { once: true });
   sfx.intro.load();

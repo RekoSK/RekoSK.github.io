@@ -229,7 +229,14 @@ rekoSite.part((site) => {
       const cls = `ach-head ach-chain r-${r}${st.all ? ' got' : ''}${st.n && !st.all ? ' prog' : ''}`;
       const dot = st.n && !st.all ? `<span class="ach-dot num" aria-hidden="true">${st.total - st.n}</span>` : '<span class="ach-dot" aria-hidden="true"></span>';
       return `<button class="${cls}" type="button" data-chain="${c.chain}" data-key="chain:${c.chain}" style="--p:${(st.n / st.total).toFixed(3)}" ` +
-        `aria-label="${esc(c.steps[0].name)} upgrades, ${st.n} of ${st.total} completed" aria-haspopup="dialog"><img src="${(locked(st.next) ? st.last || c.steps[0] : st.next).img}" alt="" draggable="false">${dot}</button>`;
+        `aria-label="${esc(c.steps[0].name)} upgrades, ${st.n} of ${st.total} completed" aria-haspopup="dialog"><img src="${(locked(st.next) ? st.last || c.steps[0] : st.next).img}" alt="" draggable="false" loading="lazy" decoding="async">${dot}</button>`;
+    }
+
+    let dirtyRender = true;
+    function ensureRendered() {
+      if (!dirtyRender || !view) return;
+      dirtyRender = false;
+      render();
     }
 
     function render() {
@@ -247,7 +254,7 @@ rekoSite.part((site) => {
             (s.items.length ? '' : '<p class="ach-none">No achievements here yet.</p>') +
             s.items.slice().sort((x, y) => sealed(x) - sealed(y)).map((a) => (a.steps ? chainHead(a) : sealed(a) ?
               `<button class="ach-head ach-sealed" type="button" data-ach="${a.id}" data-key="${a.id}" aria-label="${esc(a.name)}, locked" aria-haspopup="dialog">${LOCK}<span class="ach-dot" aria-hidden="true"></span></button>` :
-              `<button class="ach-head r-${a.rarity}${done[a.id] ? ' got' : ''}" type="button" data-ach="${a.id}" data-key="${a.id}" aria-label="${esc(a.name)}, ${RARITY[a.rarity]}, ${done[a.id] ? 'completed' : 'not completed'}" aria-haspopup="dialog"><img src="${a.img}" alt="" draggable="false"><span class="ach-dot" aria-hidden="true"></span></button>`)).join('') +
+              `<button class="ach-head r-${a.rarity}${done[a.id] ? ' got' : ''}" type="button" data-ach="${a.id}" data-key="${a.id}" aria-label="${esc(a.name)}, ${RARITY[a.rarity]}, ${done[a.id] ? 'completed' : 'not completed'}" aria-haspopup="dialog"><img src="${a.img}" alt="" draggable="false" loading="lazy" decoding="async"><span class="ach-dot" aria-hidden="true"></span></button>`)).join('') +
             '</div></section>';
         }).join('') + '</div>';
     }
@@ -280,6 +287,7 @@ rekoSite.part((site) => {
     }
     // open (or close, if it's already open) the card of a head in the grid: key = an achievement id or "chain:<id>"
     function openCard(key) {
+      ensureRendered();
       const head = headEl(key);
       if (!head) return;
       if (cardFor === key) { closeCard(); return; }
@@ -449,9 +457,11 @@ rekoSite.part((site) => {
       view.addEventListener('scroll', closeCard, { passive: true });
       document.addEventListener('pointerdown', (e) => { if (!card.hidden && !card.contains(e.target) && !e.target.closest('.ach-head')) closeCard(); });
       window.addEventListener('resize', closeCard);
-      new MutationObserver(() => { if (achWin.hidden || achWin.classList.contains('closing') || achWin.classList.contains('moving') || achWin.classList.contains('sizing')) closeCard(); })
-        .observe(achWin, { attributes: true, attributeFilter: ['hidden', 'class'] });
-      render();
+      new MutationObserver(() => {
+        if (!achWin.hidden) ensureRendered();
+        if (achWin.hidden || achWin.classList.contains('closing') || achWin.classList.contains('moving') || achWin.classList.contains('sizing')) closeCard();
+      }).observe(achWin, { attributes: true, attributeFilter: ['hidden', 'class'] });
+      if (!achWin.hidden) ensureRendered();
     }
 
     function unlock(id) {
@@ -459,7 +469,8 @@ rekoSite.part((site) => {
       done[id] = Date.now();
       save();
       closeCard();
-      render();
+      if (achWin && achWin.hidden) dirtyRender = true;
+      else { dirtyRender = false; render(); }
       try { ui.play('ldDone'); } catch (err) {}
       toast(achById[id]);
       return true;
@@ -506,7 +517,9 @@ rekoSite.part((site) => {
       toasts.appendChild(t);
     }
     function reset() {
-      done = {}; save(); closeCard(); render();
+      done = {}; save(); closeCard();
+      if (achWin && achWin.hidden) dirtyRender = true;
+      else { dirtyRender = false; render(); }
       try { localStorage.removeItem(site.NOTICE_KEY); } catch (err) { /* storage blocked */ } // the save-file notice pops up again on the next save
       try { localStorage.removeItem('reko-mobile-ok'); } catch (err) { /* storage blocked */ } // a phone gets the performance/ heads-up again on the next visit
     }

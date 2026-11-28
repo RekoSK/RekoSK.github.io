@@ -6,8 +6,9 @@
 'use strict';
 
 rekoSite.part((site) => {
+  const { watchVis, onPerf, onLayoutChange } = site;
   const layer = document.querySelector('#offMap .map-fish');
-  if (!layer || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!layer || site.perfReduced) return;
   const svg = layer.ownerSVGElement;                 // the fish layer (same 500 × 400 viewBox as the map drawing)
   const art = layer.closest('#offMap').querySelector('.map-art');
   const map = layer.closest('#offMap');
@@ -39,18 +40,26 @@ rekoSite.part((site) => {
     let r = Math.random() * TIERS.reduce((a, t) => a + t.w, 0);
     return TIERS.find((t) => (r -= t.w) < 0) || TIERS[0];
   };
-  // lowest bottom edge (in map units) of any point / label hanging over the x range lo..hi
-  const ceilingOver = (lo, hi) => {
+  // lowest bottom edge (in map units) of any point / label hanging over the x range lo..hi (computed once per jump)
+  const getCeilBoxes = () => {
     const r = svg.getBoundingClientRect();
-    if (!r.width) return 0;
-    const k = 500 / r.width;
-    let c = 0;
+    if (!r.width) return null;
+    const k = 500 / r.width, boxes = [];
     map.querySelectorAll('.spot-dot, .spot-lbl').forEach((n) => {
       const b = n.getBoundingClientRect();
       if (!b.width) return;
-      const l = (b.left - r.left) * k, rt = (b.right - r.left) * k, bot = (b.bottom - r.top) * k;
-      if (rt > lo - 6 && l < hi + 6 && bot < Y[0]) c = Math.max(c, bot);
+      const bot = (b.bottom - r.top) * k;
+      if (bot < Y[0]) boxes.push({ l: (b.left - r.left) * k, r: (b.right - r.left) * k, bot });
     });
+    return boxes;
+  };
+  const ceilingOver = (lo, hi, boxes) => {
+    if (!boxes) return 0;
+    let c = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (b.r > lo - 6 && b.l < hi + 6) c = Math.max(c, b.bot);
+    }
     return c;
   };
 
@@ -72,6 +81,7 @@ rekoSite.part((site) => {
     setTimeout(() => g.remove(), 1000);
   };
   const sparkle = (x, y, s) => {
+    if (site.perfLow || site.perfReduced) return;
     const a = Math.random() * Math.PI * 2, d = rnd(6, 16) * s * 0.7;
     const sx = x + Math.cos(a) * d, sy = y + Math.sin(a) * d, z = rnd(0.6, 1.2);
     // position on the group, scale on the star inside it (scaling the positioned element would pull it toward the map's corner)
@@ -83,6 +93,7 @@ rekoSite.part((site) => {
 
   const jump = (forced) => {
     const T = forced != null ? TIERS[forced] : pickTier();
+    const boxes = getCeilBoxes();
     let plan = null;
     for (let k = 0; k < 40 && !plan; k++) {
       const dir = Math.random() < 0.5 ? 1 : -1;
@@ -92,7 +103,7 @@ rekoSite.part((site) => {
       if (!onWater(x0 - m, y) || !onWater(x0 + m, y) || !onWater(x1 - m, y) || !onWater(x1 + m, y)) continue;
       if ((x0 > BRIDGE[0] - m && x0 < BRIDGE[1] + m) || (x1 > BRIDGE[0] - m && x1 < BRIDGE[1] + m)) continue;
       // highest the fish's back may get: a few units under the lowest label above the jump (sparkles need extra room)
-      const top = ceilingOver(lo - 12 * T.s, hi + 12 * T.s) + 4 + 9 * T.s + (T.giant ? 10 : 0);
+      const top = ceilingOver(lo - 12 * T.s, hi + 12 * T.s, boxes) + 4 + 9 * T.s + (T.giant ? 10 : 0);
       const hMax = y - top;
       if (hMax < (T.giant ? 22 : T.h[0] * 0.7)) continue; // the giant settles for a flatter leap on small screens (label sits lower)
       plan = { dir, span, y, x0, h: Math.min(rnd(...T.h), hMax) };
@@ -147,7 +158,16 @@ rekoSite.part((site) => {
   const easeIn = (t) => t * t * t;
   const smooth = (t) => t * t * (3 - 2 * t);
   const backOut = (t) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
-  const toMap = (e) => { const m = svg.getScreenCTM(); return m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : { x: 250, y: 200 }; };
+  let invCtm = null;
+  onLayoutChange(() => { invCtm = null; });
+  const toMapXY = (cx, cy) => {
+    if (!invCtm) {
+      const m = svg.getScreenCTM();
+      if (!m) return { x: 250, y: 200 };
+      invCtm = m.inverse();
+    }
+    return new DOMPoint(cx, cy).matrixTransform(invCtm);
+  };
   // crows and anything else that flies in stays inside the map's paper
   const defs = el('defs', {}, svg);
   el('rect', { x: 0, y: 0, width: 500, height: 400 }, el('clipPath', { id: 'fxClip' }, defs));
@@ -192,6 +212,7 @@ rekoSite.part((site) => {
     draw(f);
   }
   const crumbs = (x, y, n) => {
+    if (site.perfLow || site.perfReduced) return;
     for (let i = 0; i < n; i++) {
       const c = el('circle', { class: 'crumb', cx: (x + rnd(-4, 4)).toFixed(1), cy: (y + rnd(-3, 3)).toFixed(1), r: rnd(0.7, 1.3).toFixed(1) }, layer);
       c.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${rnd(-9, 9)}px,${rnd(-8, 2)}px)`, opacity: 0 }], { duration: rnd(350, 600), easing: 'ease-out', fill: 'both' })
@@ -216,7 +237,7 @@ rekoSite.part((site) => {
   // the crows' area: the trees plus the whole lower-left corner, from home up to 01 Hiking (around the path too)
   const CROW_AREA = [[0, 188], [140, 188], [152, 240], [200, 312], [200, 400], [0, 400]];
   const inWoods = (x, y) => inPoly(x, y, CROW_AREA) || trees.some((t) => Math.hypot(t.x - x, t.y - y) < 16);
-  const ants = art ? Array.from(art.querySelectorAll('.map-meadow > g[stroke="#0b0b0b"] circle'))
+  const ants = map ? Array.from(map.querySelectorAll('.map-ants > g circle, .map-meadow > g[stroke="#0b0b0b"] circle'))
     .map((c) => ({ c, x0: +c.getAttribute('cx'), y0: +c.getAttribute('cy') })) : [];
   let antsBusy = false;
   let water = null; // points well inside the lake (off the bridge) for a walking fish to head for, worked out once
@@ -236,10 +257,12 @@ rekoSite.part((site) => {
   // holding
   const LIFT = 12; // how high a held fish hangs above its shadow
   let held = null;
+  const preventTouch = (e) => { if (held) e.preventDefault(); };
   const hold = (now) => {
     if (!held) return;
     const h = held, f = h.f;
-    const nx = lerp(f.x, h.tx, 0.35), ny = lerp(f.y, h.ty, 0.35);
+    const p = toMapXY(h.cx, h.cy);
+    const nx = lerp(f.x, p.x, 0.35), ny = lerp(f.y, p.y, 0.35);
     const vx = nx - f.x;
     f.x = nx; f.y = ny;
     if (Math.abs(vx) > 0.4) f.face = Math.sign(vx);
@@ -258,10 +281,11 @@ rekoSite.part((site) => {
     g.classList.add('caught');
     g.style.opacity = '1';
     Object.assign(f, { ang: 0, sc: 1, lift: 0, n: 0, flip: 1 });
-    const p = toMap(e);
-    held = { f, id: e.pointerId, tx: p.x, ty: p.y, lastFlop: performance.now(), gap: 400, shadow: el('ellipse', { class: 'fish-shadow', rx: (9 * f.s).toFixed(1), ry: (2.4 * f.s).toFixed(1) }) };
+    invCtm = null;
+    held = { f, id: e.pointerId, cx: e.clientX, cy: e.clientY, lastFlop: performance.now(), gap: 400, shadow: el('ellipse', { class: 'fish-shadow', rx: (9 * f.s).toFixed(1), ry: (2.4 * f.s).toFixed(1) }) };
     layer.insertBefore(held.shadow, g);
     map.classList.add('fish-holding');
+    window.addEventListener('touchmove', preventTouch, { passive: false }); // no page scrolling while carrying a fish
     sfx('fishCatch', f.k);
     // the fish upgrades: Small → Medium → Large → Golden (each only counts once the one before it is done)
     const FISH_ACH = { 0: 'off-fish-s', 0.3: 'off-fish-m', 0.6: 'off-fish-l', 1: 'off-fish-g' };
@@ -269,12 +293,12 @@ rekoSite.part((site) => {
     e.preventDefault();
     requestAnimationFrame(hold);
   });
-  window.addEventListener('pointermove', (e) => { if (held && e.pointerId === held.id) { const p = toMap(e); held.tx = p.x; held.ty = p.y; } });
-  window.addEventListener('touchmove', (e) => { if (held) e.preventDefault(); }, { passive: false }); // no page scrolling while carrying a fish
+  window.addEventListener('pointermove', (e) => { if (held && e.pointerId === held.id) { held.cx = e.clientX; held.cy = e.clientY; } }, { passive: true });
   const release = (e) => {
     if (!held || e.pointerId !== held.id) return;
     const { f, shadow } = held;
     held = null;
+    window.removeEventListener('touchmove', preventTouch);
     map.classList.remove('fish-holding');
     shadow.remove();
     f.x = Math.max(10, Math.min(490, f.x));
@@ -577,6 +601,7 @@ rekoSite.part((site) => {
   // (toe tipping up and down). The body bobs with every step, rocks a little and the tail swings; each footfall kicks up
   // a bit of dust and plays the next note of a little walking tune. At the shore it crouches and dives in.
   const dust = (x, y, s, into) => {
+    if (site.perfLow || site.perfReduced) return;
     const c = el('circle', { class: 'dust', cx: x.toFixed(1), cy: y.toFixed(1), r: (1.3 * s).toFixed(2) }, into);
     c.animate([{ transform: 'translate(0,0) scale(1)', opacity: 0.7 }, { transform: `translate(${rnd(-2, 2) * s}px,${-2.5 * s}px) scale(2.6)`, opacity: 0 }],
       { duration: 420, easing: 'ease-out', fill: 'both' }).onfinish = () => c.remove();
@@ -695,9 +720,12 @@ rekoSite.part((site) => {
   }
 
   let timer = 0, on = false;
-  const loop = () => { if (!on) return; if (!document.hidden && !map.classList.contains('lake-muted')) jump(); timer = setTimeout(loop, 1800 + Math.random() * 2600); }; // a speaker in the lake scares them off
-  new IntersectionObserver((ents) => {
-    const vis = ents.some((e) => e.isIntersecting);
-    if (vis && !on) { on = true; timer = setTimeout(loop, 900); } else if (!vis) { on = false; clearTimeout(timer); }
-  }).observe(lake || map); // only while at least a bit of the lake itself is on screen
+  const loop = () => { if (!on || site.perfReduced) return; if (!document.hidden && !map.classList.contains('lake-muted')) jump(); timer = setTimeout(loop, 1800 + Math.random() * 2600); }; // a speaker in the lake scares them off
+  watchVis(lake || map, (vis) => {
+    if (vis && !on && !site.perfReduced) { on = true; timer = setTimeout(loop, 900); }
+    else if (!vis) { on = false; clearTimeout(timer); timer = 0; }
+  }, { threshold: 0 });
+  onPerf(({ perfReduced }) => {
+    if (perfReduced) { on = false; clearTimeout(timer); timer = 0; }
+  });
 });

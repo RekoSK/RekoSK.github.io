@@ -28,3 +28,4 @@
 .foot-save:hover .ico{rotate:-10deg}
 @media (max-width:600px){.save-win .win-view{padding:20px 18px}.save-disk{width:48px;height:48px}}
 @media (prefers-reduced-motion:reduce){.save-disk,.save-ok{transition:none;animation:none}}
+html.perf-reduced .save-disk,html.perf-reduced .save-ok{transition:none;animation:none}

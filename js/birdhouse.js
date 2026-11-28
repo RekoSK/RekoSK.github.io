@@ -3,8 +3,15 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, reduceMotion, ui } = site;
+  const { $, $$, reduceMotion, ui, rafCoalesce, onLayoutChange } = site;
   site.share({ bhShowIn: () => bhShowIn, coin: () => coin });
+
+  let offRect = null, socRect = null, viewRect = null, stageRect = null, pageRect = null, viewWinRect = null;
+  onLayoutChange(() => { offRect = socRect = viewRect = stageRect = pageRect = viewWinRect = null; });
+  const getOffRect = () => offRect || (offRect = offSec.getBoundingClientRect());
+  const getSocRect = () => socRect || (socRect = socSec.getBoundingClientRect());
+  const getViewRect = () => viewRect || (viewRect = bhView.getBoundingClientRect());
+  const getStageRect = () => stageRect || (stageRect = $('#offMap .map-stage')?.getBoundingClientRect());
 
   /* birdhouse loot: once the birdhouse is open, a shovel, a compass (its needle is missing, it's found later) and a U magnet
      lie inside it, as stickers like the About ones (but no scale / rotate buttons). Drag one out of the window and drop it
@@ -60,27 +67,17 @@ rekoSite.part((site) => {
       el.innerHTML = d.svg;
       const it = { id: d.id, el, where: 'win', fx: d.fx, fy: d.fy, sx: 0, sy: 0 };
       let bd = null;
-      const away = (e) => !inRect(offSec.getBoundingClientRect(), e.clientX, e.clientY) && !(bhWinOpen() && inRect(bhView.getBoundingClientRect(), e.clientX, e.clientY));
-      el.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 || bd || el.classList.contains('poof') || el.classList.contains('gc-busy')) return;
-        const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-        bd = { id: e.pointerId, ox: e.clientX - cx, oy: e.clientY - cy, lx: e.clientX, ly: e.clientY, lt: performance.now(),
-          from: it.where === 'win' ? ['win', it.fx, it.fy] : ['sec', it.sx, it.sy] };
-        bhPlace(it, 'drag', cx, cy); // out of the window's clipping while it's carried
-        el.setPointerCapture(e.pointerId);
-        el.classList.remove('pop-in');
-        el.classList.add('drag');
-        try { ui.play('grab'); ui.motionStart(); } catch (err) {}
-        e.preventDefault(); e.stopPropagation();
-      });
-      el.addEventListener('pointermove', (e) => {
-        if (!bd || bd.id !== e.pointerId) return;
-        bhPlace(it, 'drag', e.clientX - bd.ox, e.clientY - bd.oy);
-        if (it.id === 'magnet') nailCheck(el);
+      const away = (cx, cy) => !inRect(getOffRect(), cx, cy) && !(bhWinOpen() && inRect(getViewRect(), cx, cy));
+      const onMove = rafCoalesce((cx, cy) => {
+        if (!bd) return;
+        const x = cx - bd.ox, y = cy - bd.oy;
+        const isAway = away(cx, cy);
+        if (it.id === 'magnet') nailCheckAt(x, y);
+        bhPlace(it, 'drag', x, y);
         const now = performance.now();
-        try { ui.motionMove(Math.hypot(e.clientX - bd.lx, e.clientY - bd.ly) / Math.max(8, now - bd.lt), Math.min(1, Math.max(0, e.clientX / innerWidth))); } catch (err) {}
-        bd.lx = e.clientX; bd.ly = e.clientY; bd.lt = now;
-        if (away(e)) { // dragged out of the section: poof, and back where it was
+        try { ui.motionMove(Math.hypot(cx - bd.lx, cy - bd.ly) / Math.max(8, now - bd.lt), Math.min(1, Math.max(0, cx / innerWidth))); } catch (err) {}
+        bd.lx = cx; bd.ly = cy; bd.lt = now;
+        if (isAway) { // dragged out of the section: poof, and back where it was
           const back = bd.from;
           try { el.releasePointerCapture(bd.id); } catch (err) {}
           bd = null;
@@ -94,17 +91,36 @@ rekoSite.part((site) => {
           }, 760);
         }
       });
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || bd || el.classList.contains('poof') || el.classList.contains('gc-busy')) return;
+        offRect = viewRect = stageRect = null;
+        const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        bd = { id: e.pointerId, ox: e.clientX - cx, oy: e.clientY - cy, lx: e.clientX, ly: e.clientY, lt: performance.now(),
+          from: it.where === 'win' ? ['win', it.fx, it.fy] : ['sec', it.sx, it.sy] };
+        bhPlace(it, 'drag', cx, cy); // out of the window's clipping while it's carried
+        el.setPointerCapture(e.pointerId);
+        el.classList.remove('pop-in');
+        el.classList.add('drag');
+        try { ui.play('grab'); ui.motionStart(); } catch (err) {}
+        e.preventDefault(); e.stopPropagation();
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (!bd || bd.id !== e.pointerId) return;
+        onMove(e.clientX, e.clientY);
+      });
       const drop = (e) => {
+        if (!bd || bd.id !== e.pointerId) return;
+        onMove.flush();
         if (!bd || bd.id !== e.pointerId) return;
         bd = null;
         el.classList.remove('drag');
         try { ui.motionStop(); } catch (err) {}
         const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-        if (bhWinOpen() && inRect(bhView.getBoundingClientRect(), e.clientX, e.clientY)) {
-          const v = bhView.getBoundingClientRect();
+        if (bhWinOpen() && inRect(getViewRect(), e.clientX, e.clientY)) {
+          const v = getViewRect();
           bhPlace(it, 'win', Math.min(0.95, Math.max(0.05, (cx - v.left) / v.width)), Math.min(0.95, Math.max(0.05, (cy - v.top) / v.height)));
         } else {
-          const s = offSec.getBoundingClientRect();
+          const s = getOffRect();
           bhPlace(it, 'sec', Math.min(0.98, Math.max(0.02, (cx - s.left) / s.width)), Math.min(s.height - 20, Math.max(20, cy - s.top)));
         }
         try { ui.play('drop'); ui.play('bhItem', it.id); } catch (err) {}
@@ -157,12 +173,16 @@ rekoSite.part((site) => {
     bhPlace(it, 'reel');
     let bd = null;
     const lbOpen = () => !!$('body > .lb');
-    const inSoc = (x, y) => inRect(socSec.getBoundingClientRect(), x, y);
-    const inOff = (x, y) => it.free && inRect(offSec.getBoundingClientRect(), x, y);
-    const inWin = (x, y) => bhWinOpen() && inRect(bhView.getBoundingClientRect(), x, y);
+    const inSoc = (x, y) => inRect(getSocRect(), x, y);
+    const inOff = (x, y) => it.free && inRect(getOffRect(), x, y);
+    const inWin = (x, y) => bhWinOpen() && inRect(getViewRect(), x, y);
     // its own page counts only while that page is the one showing in the reel window
-    const pageShown = () => { const v = coinPage.parentElement.parentElement.getBoundingClientRect(), p = coinPage.getBoundingClientRect(); return Math.abs(p.top - v.top) < 2; };
-    const inPage = (x, y) => pageShown() && inRect(coinPage.getBoundingClientRect(), x, y);
+    const pageShown = () => {
+      const v = viewWinRect || (viewWinRect = coinPage.parentElement.parentElement.getBoundingClientRect());
+      const p = pageRect || (pageRect = coinPage.getBoundingClientRect());
+      return Math.abs(p.top - v.top) < 2;
+    };
+    const inPage = (x, y) => pageShown() && inRect(pageRect || (pageRect = coinPage.getBoundingClientRect()), x, y);
     const from = () => it.where === 'win' ? ['win', it.fx, it.fy] : it.where === 'reel' ? ['reel'] : it.where === 'lbf' ? it.pre : [it.where, it.sx, it.sy];
     const popBack = (back) => {
       el.classList.add('poof');
@@ -177,18 +197,39 @@ rekoSite.part((site) => {
     function settle(x, y, back) {
       const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       if (inWin(x, y)) {
-        const v = bhView.getBoundingClientRect();
+        const v = getViewRect();
         bhPlace(it, 'win', Math.min(0.95, Math.max(0.05, (cx - v.left) / v.width)), Math.min(0.95, Math.max(0.05, (cy - v.top) / v.height)));
         if (!it.free) { it.free = true; document.dispatchEvent(new CustomEvent('reko:coin-bh')); }
       } else if (inPage(x, y)) bhPlace(it, 'reel');
       else if (inSoc(x, y) || inOff(x, y)) {
-        const sec = inSoc(x, y) ? socSec : offSec, s = sec.getBoundingClientRect();
+        const sec = inSoc(x, y) ? socSec : offSec, s = sec === socSec ? getSocRect() : getOffRect();
         bhPlace(it, sec === socSec ? 'soc' : 'sec', Math.min(0.98, Math.max(0.02, (cx - s.left) / s.width)), Math.min(s.height - 20, Math.max(20, cy - s.top)));
       } else { popBack(back); return false; }
       return true;
     }
+    const onCoinMove = rafCoalesce((cx, cy) => {
+      if (!bd) return;
+      const isLb = lbOpen();
+      const out = !isLb && !inSoc(cx, cy) && !inOff(cx, cy) && !inWin(cx, cy);
+      bhPlace(it, 'drag', cx - bd.ox, cy - bd.oy);
+      const now = performance.now(), spd = Math.hypot(cx - bd.lx, cy - bd.ly) / Math.max(8, now - bd.lt);
+      try { ui.motionMove(spd, Math.min(1, Math.max(0, cx / innerWidth))); } catch (err) {}
+      // over the open logbook its lower edge scrapes the secret codes' foil (scScrape), wherever it's dragged
+      if (isLb) site.scScrape(cx - bd.ox - 8, cy - bd.oy + 26, spd);
+      bd.lx = cx; bd.ly = cy; bd.lt = now;
+      // out of everywhere it may be: poof, and back where it was (over the open logbook the whole screen is fine)
+      if (out) {
+        const back = bd.from;
+        try { el.releasePointerCapture(bd.id); } catch (err) {}
+        bd = null;
+        try { ui.motionStop(); } catch (err) {}
+        el.classList.remove('drag');
+        popBack(back);
+      }
+    });
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || bd || el.classList.contains('poof')) return;
+      offRect = socRect = viewRect = pageRect = viewWinRect = null;
       const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       bd = { id: e.pointerId, ox: e.clientX - cx, oy: e.clientY - cy, lx: e.clientX, ly: e.clientY, lt: performance.now(), from: from() };
       bhPlace(it, 'drag', cx, cy); // out of the reel window's / photo's clipping while it's carried
@@ -200,23 +241,11 @@ rekoSite.part((site) => {
     });
     el.addEventListener('pointermove', (e) => {
       if (!bd || bd.id !== e.pointerId) return;
-      bhPlace(it, 'drag', e.clientX - bd.ox, e.clientY - bd.oy);
-      const now = performance.now();
-      try { ui.motionMove(Math.hypot(e.clientX - bd.lx, e.clientY - bd.ly) / Math.max(8, now - bd.lt), Math.min(1, Math.max(0, e.clientX / innerWidth))); } catch (err) {}
-      // over the open logbook its lower edge scrapes the secret codes' foil (scScrape), wherever it's dragged
-      if (lbOpen()) site.scScrape(e.clientX - bd.ox - 8, e.clientY - bd.oy + 26, Math.hypot(e.clientX - bd.lx, e.clientY - bd.ly) / Math.max(8, now - bd.lt));
-      bd.lx = e.clientX; bd.ly = e.clientY; bd.lt = now;
-      // out of everywhere it may be: poof, and back where it was (over the open logbook the whole screen is fine)
-      if (!lbOpen() && !inSoc(e.clientX, e.clientY) && !inOff(e.clientX, e.clientY) && !inWin(e.clientX, e.clientY)) {
-        const back = bd.from;
-        try { el.releasePointerCapture(bd.id); } catch (err) {}
-        bd = null;
-        try { ui.motionStop(); } catch (err) {}
-        el.classList.remove('drag');
-        popBack(back);
-      }
+      onCoinMove(e.clientX, e.clientY);
     });
     const drop = (e) => {
+      if (!bd || bd.id !== e.pointerId) return;
+      onCoinMove.flush();
       if (!bd || bd.id !== e.pointerId) return;
       const back = bd.from;
       bd = null;
@@ -257,13 +286,21 @@ rekoSite.part((site) => {
   const ctr = (r) => [r.left + r.width / 2, r.top + r.height / 2];
   // the spot on the magnet the nail sticks to (its left pole's tip)
   const nailSpot = (mag) => $('.bh-nail-spot', mag) || mag.appendChild(Object.assign(document.createElement('span'), { className: 'bh-nail-spot' }));
+  function nailCheckAt(mx, my) {
+    if (!nailIn) return;
+    const mag = bhItems && bhItems.find((it) => it.id === 'magnet');
+    if (!mag || !mag.el.isConnected) return;
+    const n = mapNail.getBoundingClientRect(), st = getStageRect();
+    if (!n.width || !st) return;
+    const [nx, ny] = ctr(n), reach = st.width * 0.13;
+    if (Math.abs(nx - mx) < reach && Math.abs(ny - my) < reach) nailPull(mag.el);
+  }
   function nailCheck(mag) {
     if (!nailIn || !mag.isConnected) return;
-    const n = mapNail.getBoundingClientRect(), m = mag.getBoundingClientRect();
-    if (!n.width) return;
+    const n = mapNail.getBoundingClientRect(), m = mag.getBoundingClientRect(), st = getStageRect();
+    if (!n.width || !st) return;
     const [nx, ny] = ctr(n), [mx, my] = ctr(m);
-    // only within the square around the compass (about 65 of the map's 500 units each way: the map's top-left corner)
-    const reach = $('#offMap .map-stage').getBoundingClientRect().width * 0.13;
+    const reach = st.width * 0.13;
     if (Math.abs(nx - mx) < reach && Math.abs(ny - my) < reach) nailPull(mag);
   }
   function nailPull(mag) {
@@ -345,25 +382,16 @@ rekoSite.part((site) => {
   if (mapNeedle) {
     let bd = null;
     const el = mapNeedle;
-    const away = (e) => !inRect(offSec.getBoundingClientRect(), e.clientX, e.clientY) && !(bhWinOpen() && inRect(bhView.getBoundingClientRect(), e.clientX, e.clientY));
-    el.addEventListener('pointerdown', (e) => {
-      if (!el.classList.contains('loose') || el.classList.contains('nd-poof') || e.button !== 0 || bd) return;
-      const [cx, cy] = ctr(el.getBoundingClientRect());
-      bd = { id: e.pointerId, ox: e.clientX - cx, oy: e.clientY - cy, lx: e.clientX, ly: e.clientY, lt: performance.now(), from: ndl };
-      ndlPlace('drag', cx, cy);
-      el.setPointerCapture(e.pointerId);
-      el.classList.add('drag');
-      try { ui.play('grab'); ui.motionStart(); } catch (err) {}
-      e.preventDefault(); e.stopPropagation();
-    });
-    el.addEventListener('pointermove', (e) => {
-      if (!bd || bd.id !== e.pointerId) return;
-      ndlPlace('drag', e.clientX - bd.ox, e.clientY - bd.oy);
+    const away = (cx, cy) => !inRect(getOffRect(), cx, cy) && !(bhWinOpen() && inRect(getViewRect(), cx, cy));
+    const onNdlMove = rafCoalesce((cx, cy) => {
+      if (!bd) return;
+      const isAway = away(cx, cy);
+      ndlPlace('drag', cx - bd.ox, cy - bd.oy);
       const now = performance.now();
-      try { ui.motionMove(Math.hypot(e.clientX - bd.lx, e.clientY - bd.ly) / Math.max(8, now - bd.lt), Math.min(1, Math.max(0, e.clientX / innerWidth))); } catch (err) {}
-      el.style.setProperty('--nr', Math.max(-40, Math.min(40, 24 + (e.clientX - bd.lx) * 3)).toFixed(1) + 'deg');
-      bd.lx = e.clientX; bd.ly = e.clientY; bd.lt = now;
-      if (away(e)) { // out of the section: poof, and back where it was
+      try { ui.motionMove(Math.hypot(cx - bd.lx, cy - bd.ly) / Math.max(8, now - bd.lt), Math.min(1, Math.max(0, cx / innerWidth))); } catch (err) {}
+      el.style.setProperty('--nr', Math.max(-40, Math.min(40, 24 + (cx - bd.lx) * 3)).toFixed(1) + 'deg');
+      bd.lx = cx; bd.ly = cy; bd.lt = now;
+      if (isAway) { // out of the section: poof, and back where it was
         const back = bd.from;
         try { el.releasePointerCapture(bd.id); } catch (err) {}
         bd = null;
@@ -381,21 +409,38 @@ rekoSite.part((site) => {
         else el.animate([{ scale: '1', opacity: 1 }, { scale: '1.3', opacity: 1, offset: 0.3 }, { scale: '0', opacity: 0, rotate: '200deg' }], { duration: 560, easing: 'ease-in' }).onfinish = () => setTimeout(done, 200);
       }
     });
+    el.addEventListener('pointerdown', (e) => {
+      if (!el.classList.contains('loose') || el.classList.contains('nd-poof') || e.button !== 0 || bd) return;
+      offRect = viewRect = stageRect = null;
+      const [cx, cy] = ctr(el.getBoundingClientRect());
+      bd = { id: e.pointerId, ox: e.clientX - cx, oy: e.clientY - cy, lx: e.clientX, ly: e.clientY, lt: performance.now(), from: ndl };
+      ndlPlace('drag', cx, cy);
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('drag');
+      try { ui.play('grab'); ui.motionStart(); } catch (err) {}
+      e.preventDefault(); e.stopPropagation();
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!bd || bd.id !== e.pointerId) return;
+      onNdlMove(e.clientX, e.clientY);
+    });
     const drop = (e) => {
+      if (!bd || bd.id !== e.pointerId) return;
+      onNdlMove.flush();
       if (!bd || bd.id !== e.pointerId) return;
       bd = null;
       el.classList.remove('drag');
       try { ui.motionStop(); } catch (err) {}
       const [cx, cy] = ctr(el.getBoundingClientRect()), c = compassEl();
       if (c) {
-        const [kx, ky] = ctr(c.getBoundingClientRect());
-        if (Math.hypot(e.clientX - kx, e.clientY - ky) < c.getBoundingClientRect().width * 0.7) { fixCompass(c); return; }
+        const cr = c.getBoundingClientRect(), [kx, ky] = ctr(cr);
+        if (Math.hypot(e.clientX - kx, e.clientY - ky) < cr.width * 0.7) { fixCompass(c); return; }
       }
-      const st = $('#offMap .map-stage').getBoundingClientRect();
-      if (inRect(st, cx, cy) && !(bhWinOpen() && inRect(bhView.getBoundingClientRect(), e.clientX, e.clientY))) {
+      const st = getStageRect();
+      if (st && inRect(st, cx, cy) && !(bhWinOpen() && inRect(getViewRect(), e.clientX, e.clientY))) {
         ndlPlace('map', (cx - st.left) / st.width, (cy - st.top) / st.height);
       } else {
-        const s = offSec.getBoundingClientRect();
+        const s = getOffRect();
         ndlPlace('sec', Math.min(0.98, Math.max(0.02, (cx - s.left) / s.width)), Math.min(s.height - 30, Math.max(30, cy - s.top)));
       }
       el.style.setProperty('--nr', (Math.random() * 70 - 35).toFixed(1) + 'deg');
@@ -441,7 +486,7 @@ rekoSite.part((site) => {
   GC_SPOT.pile = [GC_SPOT.hole[0] - 0.1, GC_SPOT.hole[1] - 0.005];
   // clods of earth thrown from the hole onto the pile, in a real (parabolic) arc
   function dirt(st, n, from, to, spread) {
-    if (reduceMotion) return;
+    if (site.perfLow || site.perfReduced) return;
     const r = st.getBoundingClientRect();
     for (let i = 0; i < n; i++) {
       const d = gcAt(gcEl('gc-dirt', ''), from);

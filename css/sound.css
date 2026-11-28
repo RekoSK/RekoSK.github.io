@@ -39,3 +39,6 @@ html.snd-dragging,html.snd-dragging *{cursor:grabbing!important}
 .snd-hint:focus-visible{outline:2px dashed var(--or);outline-offset:3px}
 .snd-hint[hidden],.ph-done .snd-hint{display:none}
 @media (max-width:600px){.snd-hint{bottom:86px}}
+#offline.sec-paused .lake-snd .ico,#offline.sec-paused .map.lake-muted .lake-snd,#offline.sec-paused .map.lake-muted .lake-ring:not(.splash),
+#offMap.map-paused .lake-snd .ico,#offMap.map-paused.lake-muted .lake-snd,#offMap.map-paused.lake-muted .lake-ring:not(.splash){animation-play-state:paused}
+html.perf-low .lake-snd .ico,html.perf-low .map.lake-muted .lake-snd,html.perf-low .map.lake-muted .lake-ring:not(.splash),html.perf-reduced .lake-snd .ico,html.perf-reduced .map.lake-muted .lake-snd,html.perf-reduced .map.lake-muted .lake-ring:not(.splash){animation:none}

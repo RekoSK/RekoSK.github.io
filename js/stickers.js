@@ -3,10 +3,10 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, reduceMotion, playSound, ui } = site;
+  const { $, $$, reduceMotion, playSound, ui, rafCoalesce, onLayoutChange, watchVis, onPerf } = site;
   site.share({
     board: () => board, aboutSec: () => aboutSec, zTop: [() => zTop, (v) => { zTop = v; }], eyesStk: () => eyesStk,
-    tryMergeEyes: () => tryMergeEyes, loaderCheck: () => loaderCheck,
+    tryMergeEyes: () => tryMergeEyes, loaderCheck: () => loaderCheck, stkDragging: () => !!drag,
   });
 
   /* ---------- draggable stickers ----------
@@ -14,15 +14,124 @@ rekoSite.part((site) => {
      then pops back in where it was before that drag. */
   const board = $('.board');
   const aboutSec = $('#about');
+  if (aboutSec && !$('.about-rain', aboutSec)) {
+    const rain = document.createElement('div');
+    rain.className = 'about-rain';
+    rain.setAttribute('aria-hidden', 'true');
+    const cv = document.createElement('canvas');
+    cv.className = 'about-rain-cv';
+    rain.appendChild(cv);
+    aboutSec.prepend(rain);
+    aboutSec.classList.add('has-rain');
+
+    const ctx = cv.getContext('2d');
+    const LAYERS = [
+      { w: 576, h: 396, ox: 0, pat: null, tw: 0, th: 0, oxPx: 0 },
+      { w: 432, h: 297, ox: 190, pat: null, tw: 0, th: 0, oxPx: 0 },
+      { w: 720, h: 495, ox: 70, pat: null, tw: 0, th: 0, oxPx: 0 },
+    ];
+    let rainVis = false, rainRaf = 0, ready = false, cw = 0, ch = 0, dpr = 1, lastDraw = 0, lastTs = 0, elapsed = 0, scrollPauseUntil = 0;
+
+    const drawRain = () => {
+      if (!ctx || !ready || !cw || !ch || !cv.width || !cv.height) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      const ph = (elapsed / 34000) % 1;
+      for (let i = 0; i < LAYERS.length; i++) {
+        const L = LAYERS[i];
+        if (!L.pat) continue;
+        const oy = Math.round(ph * L.th);
+        ctx.save();
+        ctx.translate(L.oxPx, oy);
+        ctx.fillStyle = L.pat;
+        ctx.fillRect(-L.oxPx, -oy, cv.width, cv.height);
+        ctx.restore();
+      }
+    };
+
+    const buildPatterns = (img) => {
+      if (!ctx) return;
+      for (let i = 0; i < LAYERS.length; i++) {
+        const L = LAYERS[i];
+        const tc = document.createElement('canvas');
+        L.tw = Math.max(1, Math.round(L.w * dpr));
+        L.th = Math.max(1, Math.round(L.h * dpr));
+        L.oxPx = Math.round(L.ox * dpr);
+        tc.width = L.tw;
+        tc.height = L.th;
+        tc.getContext('2d').drawImage(img, 0, 0, L.tw, L.th);
+        L.pat = ctx.createPattern(tc, 'repeat');
+      }
+      ready = true;
+      drawRain();
+    };
+
+    let tileImg = null;
+    const syncSize = () => {
+      const w = aboutSec.clientWidth, h = aboutSec.clientHeight;
+      const ndpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (!w || !h) return;
+      if (w !== cw || h !== ch || ndpr !== dpr) {
+        const dprChanged = ndpr !== dpr;
+        cw = w; ch = h; dpr = ndpr;
+        cv.width = Math.round(w * dpr);
+        cv.height = Math.round(h * dpr);
+        if (dprChanged && tileImg && tileImg.complete && tileImg.naturalWidth) buildPatterns(tileImg);
+        else drawRain();
+      }
+    };
+
+    const stepRain = (now) => {
+      rainRaf = 0;
+      if (!cv.isConnected || !rainVis || document.hidden || site.perfLow || site.perfReduced) { lastTs = 0; return; }
+      if (lastTs) elapsed = (elapsed + (now - lastTs)) % 34000;
+      lastTs = now;
+      if (now >= scrollPauseUntil && now - lastDraw >= 66) {
+        lastDraw = now;
+        drawRain();
+      }
+      rainRaf = requestAnimationFrame(stepRain);
+    };
+
+    const syncRainLoop = () => {
+      const run = cv.isConnected && ready && rainVis && !document.hidden && !site.perfLow && !site.perfReduced;
+      if (run) {
+        if (!rainRaf) { lastTs = 0; lastDraw = 0; rainRaf = requestAnimationFrame(stepRain); }
+      } else {
+        if (rainRaf) { cancelAnimationFrame(rainRaf); rainRaf = 0; }
+        lastTs = 0;
+        drawRain();
+      }
+    };
+
+    const rawTile = getComputedStyle(aboutSec).getPropertyValue('--rain-tile').trim();
+    const m = /^url\(\s*(['"]?)(.*)\1\s*\)$/s.exec(rawTile);
+    if (m && m[2]) {
+      tileImg = new Image();
+      tileImg.onload = () => { syncSize(); buildPatterns(tileImg); syncRainLoop(); };
+      tileImg.src = m[2];
+    }
+
+    if ('ResizeObserver' in window) new ResizeObserver(syncSize).observe(aboutSec);
+    else window.addEventListener('resize', rafCoalesce(syncSize));
+    syncSize();
+    onLayoutChange((isResize) => { if (!isResize) scrollPauseUntil = performance.now() + 140; });
+    watchVis(aboutSec, (vis) => { rainVis = vis; syncRainLoop(); });
+    onPerf(syncRainLoop);
+  }
   const stickerPos = new WeakMap();
   let drag = null;
   let zTop = 20;
+  let srCache = null;
+  let slashCache = null;
+  onLayoutChange(() => { srCache = null; slashCache = null; });
 
   function placeSticker(el, p) {
     stickerPos.set(el, p);
     el.style.setProperty('--sx', p.x.toFixed(1) + 'px');
     el.style.setProperty('--sy', p.y.toFixed(1) + 'px');
   }
+  const syncLift = () => aboutSec?.classList.toggle('stk-lift', !!$('.stk.drag,.stk.falling,.stk.flying,.stk.poof', board));
 
   /* the eyes sticker can merge into the eyes of the "HELLO my name is" wordmark: scale it down and drop it
      onto them, it sinks in, and the logo turns black from the eyes outward (once; gone until reload) */
@@ -73,7 +182,7 @@ rekoSite.part((site) => {
         setTimeout(() => site.ach.unlock('about-black'), 2300); // "Black logo", once the black has spread over it
       }
       if (t < 1) requestAnimationFrame(step);
-      else el.remove();
+      else { el.remove(); site.magSync?.(); }
     })(t0);
   }
 
@@ -181,9 +290,12 @@ rekoSite.part((site) => {
     site.armed.delete(el);
     el.classList.remove('drag', 'armed');
     el.classList.add('flying');
+    syncLift();
     el.style.zIndex = '9999';
     const app = $('#app');
     const pos = { ...(stickerPos.get(el) || { x: 0, y: 0 }) };
+    const pos0 = { x: pos.x, y: pos.y };
+    const r0 = el.getBoundingClientRect(), ar = app.getBoundingClientRect();
     let sp = Math.min(0.75, Math.max(0.32, Math.hypot(vx, vy) * 0.35));  // px per ms: a slow, floaty glide
     let ang = Math.atan2(vy, vx);
     const dots = [];
@@ -210,22 +322,25 @@ rekoSite.part((site) => {
       pos.x += dx; pos.y += dy;
       placeSticker(el, pos);
       el.style.setProperty('--rot', (ang * 180 / Math.PI + 90).toFixed(1) + 'deg'); // nose first
+      site.magSync?.();
       dist += Math.hypot(dx, dy);
-      const r = el.getBoundingClientRect();
+      const sx = pos.x - pos0.x, sy = pos.y - pos0.y;
+      const rl = r0.left + sx, rr = r0.right + sx, rt = r0.top + sy, rb = r0.bottom + sy;
       if (dist > 16) {                            // drop a trail square behind the tail
         dist = 0;
-        const ar = app.getBoundingClientRect();
-        const tx = r.left + r.width / 2 - Math.cos(ang) * r.width * 0.42 - ar.left;
-        const ty = r.top + r.height / 2 - Math.sin(ang) * r.height * 0.42 - ar.top;
+        const tx = rl + r0.width / 2 - Math.cos(ang) * r0.width * 0.42 - ar.left;
+        const ty = rt + r0.height / 2 - Math.sin(ang) * r0.height * 0.42 - ar.top;
         const d = document.createElement('span');
         d.className = 'pl-dot';
         d.style.left = tx.toFixed(1) + 'px'; d.style.top = ty.toFixed(1) + 'px';
         d.style.rotate = (ang * 180 / Math.PI).toFixed(0) + 'deg';
         app.appendChild(d); dots.push(d);
       }
-      const off = r.right < -40 || r.left > innerWidth + 40 || r.bottom < -40 || r.top > innerHeight + 40;
+      const off = rr < -40 || rl > innerWidth + 40 || rb < -40 || rt > innerHeight + 40;
       if (!off) { requestAnimationFrame(step); return; }
       el.remove();                                // gone for good (until reload)
+      syncLift();
+      site.magSync?.();
       clearInterval(music);
       try { if (padVoice) padVoice.stop(0.6); ui.play('flyEnd'); } catch (err) {}
       site.ach.unlock('about-plane'); // "Paper can fly?" — it made it off the screen
@@ -238,11 +353,20 @@ rekoSite.part((site) => {
      the third one cracks it in two and then it shatters into falling pixel shards (gone until reload) */
   const swordStk = $('.stk-sword');
   let heartStk = $('.stk-heart'), heartHits = 0, inHeart = false, lastHit = 0;
-  function bladePoints() {
-    const r = swordStk.getBoundingClientRect();
-    const c = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    const th = (parseFloat(getComputedStyle(swordStk).getPropertyValue('--rot')) || 0) * Math.PI / 180;
+  function refreshSlashCache() {
+    if (!swordStk) return null;
+    const sr = swordStk.getBoundingClientRect();
+    const p = stickerPos.get(swordStk) || { x: 0, y: 0 };
+    const th = (parseFloat(swordStk.style.getPropertyValue('--rot')) || parseFloat(getComputedStyle(swordStk).getPropertyValue('--rot')) || 0) * Math.PI / 180;
     const size = swordStk.offsetWidth * (parseFloat(swordStk.style.getPropertyValue('--sz')) || 1);
+    const heartEl = heartStk && heartStk.isConnected ? $('svg', heartStk) : null;
+    const heartRect = heartEl ? heartEl.getBoundingClientRect() : null;
+    return (slashCache = { cx0: sr.left + sr.width / 2, cy0: sr.top + sr.height / 2, px0: p.x, py0: p.y, th, size, heartRect });
+  }
+  function bladePoints(sc) {
+    const p = stickerPos.get(swordStk) || { x: 0, y: 0 };
+    const c = { x: sc.cx0 + (p.x - sc.px0), y: sc.cy0 + (p.y - sc.py0) };
+    const th = sc.th, size = sc.size;
     const pts = [];
     for (let k = 0; k <= 5; k++) {           // along the blade, tip (12.5,0.5) → base (5,8) in the 14×14 sprite
       const lx = (12.5 + (5 - 12.5) * k / 5) / 14 - 0.5, ly = (0.5 + (8 - 0.5) * k / 5) / 14 - 0.5;
@@ -252,9 +376,11 @@ rekoSite.part((site) => {
   }
   function checkSlash() {
     if (!heartStk || !heartStk.isConnected || heartStk.classList.contains('broken')) return;
-    const h = $('svg', heartStk).getBoundingClientRect();
+    const sc = slashCache || refreshSlashCache();
+    const h = sc && sc.heartRect;
+    if (!h) return;
     const m = Math.min(h.width, h.height) * 0.12;
-    const hit = bladePoints().some((p) => p.x > h.left + m && p.x < h.right - m && p.y > h.top + m && p.y < h.bottom - m);
+    const hit = bladePoints(sc).some((p) => p.x > h.left + m && p.x < h.right - m && p.y > h.top + m && p.y < h.bottom - m);
     if (hit && !inHeart && performance.now() - lastHit > 250) {
       lastHit = performance.now();
       heartHits++;
@@ -323,6 +449,7 @@ rekoSite.part((site) => {
   /* heavy stickers (the "please don't drag" sign) lag behind the cursor like a slab of metal:
      they ease toward it, tilt with the pull, and scrape while they move */
   const isHeavy = (el) => el.classList.contains('stk-warn');
+  const sparkPool = [];
   function heavyTo(el, p) {
     const h = el._hv || (el._hv = { cur: { ...(stickerPos.get(el) || { x: 0, y: 0 }) }, raf: 0, t: performance.now() });
     h.tgt = p;
@@ -338,29 +465,38 @@ rekoSite.part((site) => {
     if (len > maxStep) { dx *= maxStep / len; dy *= maxStep / len; }
     h.cur.x += dx; h.cur.y += dy;
     const fr = Math.hypot(dx, dy) / dt;        // how hard it's grinding right now
+    let spInfo = null;
+    if (!site.perfLow && !site.perfReduced && fr > 0.08) {
+      let geo = el._hvGeo;
+      const sr = srCache || (srCache = aboutSec.getBoundingClientRect());
+      if (!geo) {
+        const r = el.getBoundingClientRect();
+        const z = parseFloat(el.style.getPropertyValue('--sz')) || 1;
+        const rot = parseFloat(el.style.getPropertyValue('--rot')) || parseFloat(getComputedStyle(el).getPropertyValue('--rot')) || 0;
+        const pCur = stickerPos.get(el) || { x: 0, y: 0 };
+        geo = el._hvGeo = { relDx0: r.left + r.width / 2 - sr.left - pCur.x, relDy0: r.top + r.height / 2 - sr.top - pCur.y, rot, hw: el.offsetWidth / 2 * z, hh: el.offsetHeight / 2 * z };
+      }
+      const th = (geo.rot + (parseFloat(el.style.getPropertyValue('--tilt')) || 0)) * Math.PI / 180;
+      spInfo = { rx: geo.relDx0 + h.cur.x + dx, ry: geo.relDy0 + h.cur.y + dy, th, hw: geo.hw, hh: geo.hh };
+    }
     // friction: a fine judder while it grinds, and sparks off the trailing edge
     const j = Math.min(1.4, fr * 2.2);
     placeSticker(el, { x: h.cur.x + (Math.random() - 0.5) * j, y: h.cur.y + (Math.random() - 0.5) * j });
     stickerPos.set(el, { x: h.cur.x, y: h.cur.y });
-    if (!reduceMotion && fr > 0.08) sparks(el, dx, dy, fr);
+    if (spInfo) sparks(spInfo, dx, dy, fr);
     const speed = Math.hypot(dx, dy) / dt;   // px per ms the sign actually moves
     el.style.setProperty('--tilt', Math.max(-9, Math.min(9, (dx / dt) * 11)).toFixed(2) + 'deg');
+    site.magSync?.(true, el);
     ui.scrapeMove(speed);
     if (Math.hypot(h.tgt.x - h.cur.x, h.tgt.y - h.cur.y) > 0.4) h.raf = requestAnimationFrame(() => heavyStep(el));
-    else { el.style.setProperty('--tilt', '0deg'); if (!el.classList.contains('drag')) { ui.scrapeStop(); el._hv = null; } }
+    else { el.style.setProperty('--tilt', '0deg'); site.magSync?.(true, el); if (!el.classList.contains('drag')) { ui.scrapeStop(); el._hv = null; } }
   }
-  function sparks(el, dx, dy, fr) {
+  function sparks({ rx, ry, th, hw, hh }, dx, dy, fr) {
     // a few short grinding streaks, not fireworks
     const n = Math.random() < fr * 1.1 ? 1 + (Math.random() < 0.25 ? 1 : 0) : 0;
     if (!n) return;
-    const r = el.getBoundingClientRect(), sr = aboutSec.getBoundingClientRect();
-    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;      // rotation is around the centre
-    const cs = getComputedStyle(el);
-    const th = ((parseFloat(cs.getPropertyValue('--rot')) || 0) + (parseFloat(el.style.getPropertyValue('--tilt')) || 0)) * Math.PI / 180;
     const ux = Math.cos(th), uy = Math.sin(th);                       // along the sign
     const nx = -uy, ny = ux;                                          // across it
-    const z = parseFloat(el.style.getPropertyValue('--sz')) || 1;
-    const hw = el.offsetWidth / 2 * z, hh = el.offsetHeight / 2 * z;
     const len = Math.hypot(dx, dy) || 1, mx = dx / len, my = dy / len;
     const along = mx * ux + my * uy;                                  // 1 = pulled lengthwise, 0 = pulled sideways
     // lengthwise: only the trailing end grinds; sideways (e.g. up/down): both ends grind
@@ -368,10 +504,14 @@ rekoSite.part((site) => {
     for (let i = 0; i < n * ends.length; i++) {
       const end = ends[i % ends.length];
       const t = Math.random() * 2 - 1;                                // somewhere along that end edge
-      const x = cx + end * hw * ux + t * hh * nx - sr.left;
-      const y = cy + end * hw * uy + t * hh * ny - sr.top;
-      const sp = document.createElement('span');
-      sp.className = 'spark';
+      const x = rx + end * hw * ux + t * hh * nx;
+      const y = ry + end * hw * uy + t * hh * ny;
+      let sp = sparkPool.pop();
+      if (!sp) {
+        sp = document.createElement('span');
+        sp.className = 'spark';
+        sp.addEventListener('animationend', () => { sp.remove(); if (sparkPool.length < 16) sparkPool.push(sp); });
+      }
       const v = 10 + Math.random() * 22;
       const vx = -mx * v + (Math.random() - 0.5) * 8, vy = -my * v + (Math.random() - 0.5) * 8;
       sp.style.left = x.toFixed(1) + 'px';
@@ -381,7 +521,6 @@ rekoSite.part((site) => {
       sp.style.setProperty('--a', (Math.atan2(vy, vx) * 180 / Math.PI).toFixed(0) + 'deg');
       sp.style.animationDuration = (0.18 + Math.random() * 0.17).toFixed(2) + 's';
       aboutSec.appendChild(sp);
-      sp.addEventListener('animationend', () => sp.remove());
     }
   }
   /* a huge sign hitting the "ground": the page cracks where it landed and shakes */
@@ -472,20 +611,49 @@ rekoSite.part((site) => {
     ui.motionStop();
     el.classList.remove('drag');
     el.classList.add('poof');
+    syncLift();
+    site.magSync?.();
     ui.play('poof');
     setTimeout(() => {
       el.classList.remove('poof');
+      syncLift();
       placeSticker(el, back);       // back where it was before this drag (it's invisible right now)
       el.classList.add('pop-in');
+      site.magSync?.();
       ui.play('popIn');
       setTimeout(() => el.classList.remove('pop-in'), 650);
     }, 760);
   }
 
   $$('.stk', board).forEach((el) => {
+    const onMove = rafCoalesce((cx, cy) => {
+      if (!drag || drag.el !== el) return;
+      const sr = srCache || (srCache = aboutSec.getBoundingClientRect());
+      const p = { x: cx - drag.ox, y: cy - drag.oy };
+      if (isHeavy(el)) heavyTo(el, p); else placeSticker(el, p);
+      if (isHeavy(el) && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > 40) site.ach.unlock('about-drag'); // "You shouldn't have drag that"
+      if (el === swordStk) checkSlash();
+      const now = performance.now();
+      if (!isHeavy(el)) ui.motionMove(Math.hypot(cx - drag.lx, cy - drag.ly) / Math.max(8, now - drag.lt),
+        Math.min(1, Math.max(0, (cx - sr.left) / sr.width)));
+      drag.lx = cx; drag.ly = cy; drag.lt = now;
+      if (isPlane(el)) { (drag.trk || (drag.trk = [])).push({ x: cx, y: cy, t: now }); while (drag.trk.length > 2 && now - drag.trk[0].t > 90) drag.trk.shift(); site.magSync?.(true, el); return; }
+      // dragged out of the About section → poof
+      // (the heavy sign may leave the section: it falls when let go out there, see drop)
+      if (!isHeavy(el) && (cx < sr.left || cx > sr.right || cy < sr.top || cy > sr.bottom)) { poofSticker(el); site.magSync?.(); return; }
+      site.magSync?.(true, el);
+    });
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || el.classList.contains('poof')) return;
+      srCache = aboutSec.getBoundingClientRect();
       const p = stickerPos.get(el) || { x: 0, y: 0 };
+      if (el === swordStk) refreshSlashCache();
+      if (isHeavy(el)) {
+        const er = el.getBoundingClientRect();
+        const z = parseFloat(el.style.getPropertyValue('--sz')) || 1;
+        const rot = parseFloat(el.style.getPropertyValue('--rot')) || parseFloat(getComputedStyle(el).getPropertyValue('--rot')) || 0;
+        el._hvGeo = { relDx0: er.left + er.width / 2 - srCache.left - p.x, relDy0: er.top + er.height / 2 - srCache.top - p.y, rot, hw: el.offsetWidth / 2 * z, hh: el.offsetHeight / 2 * z };
+      }
       drag = {
         el, id: e.pointerId, ox: e.clientX - p.x, oy: e.clientY - p.y, start: { x: p.x, y: p.y },
         lx: e.clientX, ly: e.clientY, lt: performance.now()
@@ -494,27 +662,20 @@ rekoSite.part((site) => {
       el.style.zIndex = String(++zTop);
       el.classList.remove('home', 'pop-in');
       el.classList.add('drag');
+      syncLift();
+      site.clearArmedRects?.();
       if (isHeavy(el)) { ui.play('clunk'); ui.scrapeStart(); }
       else { ui.play('grab'); ui.motionStart(); }
+      site.magSync?.(true, el);
       e.preventDefault();
     });
     el.addEventListener('pointermove', (e) => {
       if (!drag || drag.el !== el || drag.id !== e.pointerId) return;
-      const p = { x: e.clientX - drag.ox, y: e.clientY - drag.oy };
-      if (isHeavy(el)) heavyTo(el, p); else placeSticker(el, p);
-      if (isHeavy(el) && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > 40) site.ach.unlock('about-drag'); // "You shouldn't have drag that"
-      if (el === swordStk) checkSlash();
-      const now = performance.now();
-      const sr = aboutSec.getBoundingClientRect();
-      if (!isHeavy(el)) ui.motionMove(Math.hypot(e.clientX - drag.lx, e.clientY - drag.ly) / Math.max(8, now - drag.lt),
-        Math.min(1, Math.max(0, (e.clientX - sr.left) / sr.width)));
-      drag.lx = e.clientX; drag.ly = e.clientY; drag.lt = now;
-      if (isPlane(el)) { (drag.trk || (drag.trk = [])).push({ x: e.clientX, y: e.clientY, t: now }); while (drag.trk.length > 2 && now - drag.trk[0].t > 90) drag.trk.shift(); return; }
-      // dragged out of the About section → poof
-      // (the heavy sign may leave the section: it falls when let go out there, see drop)
-      if (!isHeavy(el) && (e.clientX < sr.left || e.clientX > sr.right || e.clientY < sr.top || e.clientY > sr.bottom)) poofSticker(el);
+      onMove(e.clientX, e.clientY);
     });
     const drop = (e) => {
+      if (!drag || drag.el !== el || drag.id !== e.pointerId) return;
+      onMove.flush();
       if (!drag || drag.el !== el || drag.id !== e.pointerId) return;
       if (isPlane(el)) {
         // thrown hard enough → it flies off; otherwise it behaves like any sticker
@@ -527,7 +688,7 @@ rekoSite.part((site) => {
           flyPlane(el, vx, vy);
           return;
         }
-        const sr = aboutSec.getBoundingClientRect();
+        const sr = srCache || (srCache = aboutSec.getBoundingClientRect());
         if (e.clientX < sr.left || e.clientX > sr.right || e.clientY < sr.top || e.clientY > sr.bottom) { poofSticker(el); return; }
       }
       // the "sudo rm -rf /" sticker let go over the open Linux terminal: it gets sucked in and runs (see reko:rmrf at the terminal)
@@ -536,20 +697,25 @@ rekoSite.part((site) => {
         if (t && !t.classList.contains('rmrf')) {
           try { el.releasePointerCapture(drag.id); } catch (err) {}
           drag = null; ui.motionStop();
+          el.classList.remove('drag');
+          syncLift();
           const r = t.getBoundingClientRect(), b = el.getBoundingClientRect(), p = stickerPos.get(el) || { x: 0, y: 0 };
           const tx = p.x + (r.left + 40) - (b.left + b.width / 2), ty = p.y + (r.top + r.height / 2) - (b.top + b.height / 2);
           el.style.pointerEvents = 'none';
           el.animate([{ translate: `${p.x}px ${p.y}px`, opacity: 1, filter: 'blur(0)' }, { translate: `${tx}px ${ty}px`, scale: 0.08, opacity: 0, filter: 'blur(3px)' }],
-            { duration: reduceMotion ? 0 : 480, easing: 'cubic-bezier(.55,0,.8,.2)', fill: 'forwards' }).onfinish = () => { el.style.visibility = 'hidden'; };
+            { duration: reduceMotion ? 0 : 480, easing: 'cubic-bezier(.55,0,.8,.2)', fill: 'forwards' }).onfinish = () => { el.style.visibility = 'hidden'; site.magSync?.(); };
           try { ui.play('flyIn'); } catch (err) {}
           setTimeout(() => t.dispatchEvent(new CustomEvent('reko:rmrf')), reduceMotion ? 0 : 420);
           return; // gone until the page is reloaded
         }
       }
       el.classList.remove('drag');
+      syncLift();
       drag = null;
+      site.clearArmedRects?.();
+      site.magSync?.(true, el);
       if (isHeavy(el)) {
-        const sr = aboutSec.getBoundingClientRect();
+        const sr = srCache || (srCache = aboutSec.getBoundingClientRect());
         if (e.clientX < sr.left || e.clientX > sr.right || e.clientY < sr.top || e.clientY > sr.bottom) {
           // let go outside the About section: it falls away for good (gone until the page is reloaded)
           heavyCancel(el);
@@ -560,13 +726,14 @@ rekoSite.part((site) => {
           const fr = el.getBoundingClientRect(), ar0 = $('#app').getBoundingClientRect();
           const at = { x: fr.left + fr.width / 2 - ar0.left, y: fr.top + fr.height / 2 - ar0.top };
           el.classList.add('falling');
+          syncLift();
           if (big) el.classList.add('falling-big');
           ui.play(big ? 'fallBig' : 'fall');
           setTimeout(() => {
             if (big) { ui.play('crash'); crackAt(at.x, at.y); site.ach.unlock('about-crack'); } // "Professional demolisher"
             else { ui.play('fallLand'); site.ach.unlock('about-fall'); } // "You could have hit someone!" (normal size only)
           }, big ? 1050 : 900);
-          el.addEventListener('animationend', () => el.remove(), { once: true });
+          el.addEventListener('animationend', () => { el.remove(); syncLift(); site.magSync?.(); }, { once: true });
           return;
         }
         ui.play('clank');

@@ -3,7 +3,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, reduceMotion, ui, achWin, toFront, rzSound, vidBar } = site;
+  const { $, $$, reduceMotion, ui, achWin, toFront, rzSound, vidBar, rafCoalesce } = site;
 
   /* ---------- photo windows ----------
      Any button with data-photo="big.jpg" (and data-title="window title", the polaroids in the map cards) opens that photo in its own movable,
@@ -218,8 +218,9 @@ rekoSite.part((site) => {
     let wx = cr.left >= innerWidth - cr.right ? cr.left - ww - 18 - off : cr.right + 18 + off;
     let wy = Math.max(80, (innerHeight - wh) / 2 - 56 + off);
     if (wx < 8 || wx + ww > innerWidth - 8) wx = Math.max(8, Math.min(innerWidth - ww - 8, (innerWidth - ww) / 2 - 56 + off)); // no room beside it (phones): over it, fully on screen
-    const place = () => {
-      wx = Math.max(-w.offsetWidth + 80, Math.min(innerWidth - 80, wx)); // always keep part of it on screen
+    let winW = ww;
+    const place = (wWidth = winW || (winW = w.offsetWidth)) => {
+      wx = Math.max(-wWidth + 80, Math.min(innerWidth - 80, wx)); // always keep part of it on screen
       wy = Math.max(0, Math.min(innerHeight - 44, wy));
       w.style.translate = `${wx}px ${wy}px`;
     };
@@ -228,10 +229,12 @@ rekoSite.part((site) => {
     wireFind(w, btn, src, thumb);
     wireUnlock(w, btn, src);
     toFront(w);
-    place();
+    winW = w.offsetWidth;
+    place(winW);
     w.focus({ preventScroll: true });
     try { ui.play('open'); } catch (err) {}
 
+    const onWinResize = rafCoalesce(() => { winW = w.offsetWidth; place(winW); });
     const close = (sound) => {
       if (w.classList.contains('closing')) return;
       photoWins.delete(src);
@@ -240,51 +243,60 @@ rekoSite.part((site) => {
       w.classList.add('closing');
       if (w.contains(document.activeElement) && btn.isConnected && !btn.closest('[hidden]')) btn.focus({ preventScroll: true });
       if (sound) try { ui.play('close'); } catch (err) {}
-      setTimeout(() => { w.remove(); removeEventListener('resize', place); }, 200);
+      setTimeout(() => { w.remove(); removeEventListener('resize', onWinResize); }, 200);
     };
     w.closeWin = close;
     $('.win-x', w).addEventListener('click', () => close(false)); // the site's click "bloop" plays for it
-    addEventListener('resize', place);
+    addEventListener('resize', onWinResize);
     // drag by the orange bar
     const bar = $('.win-bar', w);
     let mv = null;
+    const onBarMove = rafCoalesce((cx, cy) => {
+      if (!mv) return;
+      wx = cx - mv.ox; wy = cy - mv.oy; place(winW);
+    });
     bar.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('.win-x')) return;
+      winW = w.offsetWidth;
       mv = { id: e.pointerId, ox: e.clientX - wx, oy: e.clientY - wy };
       bar.setPointerCapture(e.pointerId);
       w.classList.add('moving');
       e.preventDefault();
     });
-    bar.addEventListener('pointermove', (e) => { if (!mv || mv.id !== e.pointerId) return; wx = e.clientX - mv.ox; wy = e.clientY - mv.oy; place(); });
-    const up = (e) => { if (!mv || mv.id !== e.pointerId) return; mv = null; w.classList.remove('moving'); };
+    bar.addEventListener('pointermove', (e) => { if (mv && mv.id === e.pointerId) onBarMove(e.clientX, e.clientY); });
+    const up = (e) => { if (!mv || mv.id !== e.pointerId) return; onBarMove.flush(); mv = null; w.classList.remove('moving'); };
     bar.addEventListener('pointerup', up);
     bar.addEventListener('pointercancel', up);
     // pull any edge or corner to resize it; the window keeps the photo's shape, so the photo always fills it
     let rz = null;
     const winRz = rzSound(w);
+    const onRzMove = rafCoalesce((cx, cy) => {
+      if (!rz) return;
+      // locked to the photo's shape: the edge you pull sets the size, the other side follows (corners: the bigger pull wins)
+      const dx = cx - rz.sx, dy = cy - rz.sy, d = rz.d;
+      const byW = (d.includes('w') ? -dx : d.includes('e') ? dx : 0), byH = (d.includes('n') ? -dy : d.includes('s') ? dy : 0) / ratio;
+      const grow = Math.abs(byW) >= Math.abs(byH) ? byW : byH;
+      const MAXW = Math.min(innerWidth, (innerHeight - BAR) / ratio), MINW = Math.min(180, MAXW);
+      const nw = Math.max(MINW, Math.min(MAXW, rz.w + grow)), nh = nw * ratio + BAR;
+      const x = d.includes('w') ? rz.x + rz.w - nw : rz.x, y = d.includes('n') ? rz.y + rz.h - nh : rz.y;
+      winW = nw;
+      w.style.width = nw + 'px'; w.style.height = nh + 'px';
+      wx = x; wy = y; place(nw);
+      winRz.move(grow !== 0 && (nw === MINW || nw === MAXW), nw, nh);
+    });
     $$('.win-rz', w).forEach((h) => {
       h.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
-        rz = { id: e.pointerId, d: h.dataset.d, sx: e.clientX, sy: e.clientY, x: wx, y: wy, w: w.offsetWidth, h: w.offsetHeight };
+        const cw = w.offsetWidth, ch = w.offsetHeight;
+        winW = cw;
+        rz = { id: e.pointerId, d: h.dataset.d, sx: e.clientX, sy: e.clientY, x: wx, y: wy, w: cw, h: ch };
         h.setPointerCapture(e.pointerId);
         w.classList.add('sizing');
         winRz.start();
         e.preventDefault(); e.stopPropagation();
       });
-      h.addEventListener('pointermove', (e) => {
-        if (!rz || rz.id !== e.pointerId) return;
-        // locked to the photo's shape: the edge you pull sets the size, the other side follows (corners: the bigger pull wins)
-        const dx = e.clientX - rz.sx, dy = e.clientY - rz.sy, d = rz.d;
-        const byW = (d.includes('w') ? -dx : d.includes('e') ? dx : 0), byH = (d.includes('n') ? -dy : d.includes('s') ? dy : 0) / ratio;
-        const grow = Math.abs(byW) >= Math.abs(byH) ? byW : byH;
-        const MAXW = Math.min(innerWidth, (innerHeight - BAR) / ratio), MINW = Math.min(180, MAXW);
-        const nw = Math.max(MINW, Math.min(MAXW, rz.w + grow)), nh = nw * ratio + BAR;
-        const x = d.includes('w') ? rz.x + rz.w - nw : rz.x, y = d.includes('n') ? rz.y + rz.h - nh : rz.y;
-        w.style.width = nw + 'px'; w.style.height = nh + 'px';
-        wx = x; wy = y; place();
-        winRz.move(grow !== 0 && (nw === MINW || nw === MAXW));
-      });
-      const end = (e) => { if (!rz || rz.id !== e.pointerId) return; rz = null; w.classList.remove('sizing'); winRz.end(); };
+      h.addEventListener('pointermove', (e) => { if (rz && rz.id === e.pointerId) onRzMove(e.clientX, e.clientY); });
+      const end = (e) => { if (!rz || rz.id !== e.pointerId) return; onRzMove.flush(); rz = null; w.classList.remove('sizing'); winRz.end(); };
       h.addEventListener('pointerup', end);
       h.addEventListener('pointercancel', end);
     });

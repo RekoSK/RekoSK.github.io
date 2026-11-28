@@ -3,7 +3,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, reduceMotion, logoBtn } = site;
+  const { $, $$, reduceMotion, logoBtn, rafCoalesce, onLayoutChange } = site;
   site.share({ menuBtn: () => menuBtn, menu: () => menu, closeMenu: () => closeMenu });
 
   /* ---------- mobile menu ---------- */
@@ -21,40 +21,50 @@ rekoSite.part((site) => {
 
   /* ---------- hero parallax + eyes that follow the cursor ---------- */
   const hero = $('.hero');
-  let heroRaf = 0, hx = 0, hy = 0;
-  hero.addEventListener('mousemove', (e) => {
-    hx = e.clientX; hy = e.clientY;
-    if (heroRaf) return;
-    heroRaf = requestAnimationFrame(() => {
-      heroRaf = 0;
-      const r = hero.getBoundingClientRect();
-      hero.style.setProperty('--px', (((hx - r.left) / r.width - 0.5) * 2).toFixed(3));
-      hero.style.setProperty('--py', (((hy - r.top) / r.height - 0.5) * 2).toFixed(3));
-      const b = logoBtn.getBoundingClientRect();
-      const dx = hx - (b.left + b.width / 2);
-      const dy = hy - (b.top + b.height / 2);
-      const d = Math.hypot(dx, dy) || 1;
-      const k = Math.min(1, d / 320) * 2.4;
-      hero.style.setProperty('--ex', (dx / d * k).toFixed(2) + '%');
-      hero.style.setProperty('--ey', (dy / d * k).toFixed(2) + '%');
-    });
+  const looks = $$('.look', logoBtn);
+  let heroRect = null, logoRect = null;
+  onLayoutChange(() => { heroRect = null; logoRect = null; });
+  const moveHero = rafCoalesce((hx, hy) => {
+    if (site.phase !== 'done') return;
+    const r = heroRect || (heroRect = hero.getBoundingClientRect());
+    const b = logoRect || (logoRect = logoBtn.getBoundingClientRect());
+    if (!r.width || !r.height) return;
+    const dx = hx - (b.left + b.width / 2);
+    const dy = hy - (b.top + b.height / 2);
+    const d = Math.hypot(dx, dy) || 1;
+    const k = Math.min(1, d / 320) * 2.4;
+    const tf = `translate(${(dx / d * k).toFixed(2)}%, ${(dy / d * k).toFixed(2)}%)`;
+    looks.forEach((l) => { l.style.transform = tf; });
   });
+  hero.addEventListener('mouseenter', () => {
+    heroRect = hero.getBoundingClientRect();
+    logoRect = logoBtn.getBoundingClientRect();
+  });
+  hero.addEventListener('mousemove', (e) => moveHero(e.clientX, e.clientY));
   hero.addEventListener('mouseleave', () => {
-    ['--px', '--py'].forEach((p) => hero.style.setProperty(p, '0'));
-    ['--ex', '--ey'].forEach((p) => hero.style.setProperty(p, '0%'));
+    moveHero.cancel();
+    heroRect = null; logoRect = null;
+    looks.forEach((l) => { l.style.transform = ''; });
   });
 
   /* ---------- magnetic buttons ---------- */
   $$('.btn').forEach((el) => {
-    el.addEventListener('mousemove', (e) => {
-      const r = el.getBoundingClientRect();
-      const x = e.clientX - r.left, y = e.clientY - r.top;
+    let rect = null;
+    onLayoutChange(() => { rect = null; });
+    const onMove = rafCoalesce((cx, cy) => {
+      const r = rect || (rect = el.getBoundingClientRect());
+      if (!r.width || !r.height) return;
+      const x = cx - r.left, y = cy - r.top;
       el.style.setProperty('--mx', ((x - r.width / 2) * 0.22).toFixed(1) + 'px');
       el.style.setProperty('--my', ((y - r.height / 2) * 0.3).toFixed(1) + 'px');
       el.style.setProperty('--hx', x.toFixed(0) + 'px');
       el.style.setProperty('--hy', y.toFixed(0) + 'px');
     });
+    el.addEventListener('mouseenter', () => { rect = el.getBoundingClientRect(); });
+    el.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
     el.addEventListener('mouseleave', () => {
+      onMove.cancel();
+      rect = null;
       el.style.setProperty('--mx', '0px');
       el.style.setProperty('--my', '0px');
     });

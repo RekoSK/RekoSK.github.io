@@ -22,3 +22,9 @@
 @keyframes pfPop{40%{scale:1.12}}
 .pf.leave .pf-in{opacity:0;scale:.94;filter:blur(6px);transition:opacity .3s .1s,scale .4s .1s cubic-bezier(.2,.8,.2,1),filter .3s .1s}
 @media (prefers-reduced-motion:reduce){.pf-logo,.pf-h,.pf-p,.pf-s,.pf-ok,.pf-h .sec-brush{animation:none}.pf.leave .pf-in{transition:none}}
+@keyframes pfUpLow{from{opacity:0;transform:translateY(26px)}}
+html.perf-low .pf-logo{animation:pfLogo .8s cubic-bezier(.34,1.56,.64,1) both}
+html.perf-low .pf-h,html.perf-low .pf-p,html.perf-low .pf-s,html.perf-low .pf-ok{animation-name:pfUpLow;filter:none}
+html.perf-low .pf.leave .pf-in{filter:none}
+html.perf-reduced .pf-logo,html.perf-reduced .pf-h,html.perf-reduced .pf-p,html.perf-reduced .pf-s,html.perf-reduced .pf-ok,html.perf-reduced .pf-h .sec-brush{animation:none}
+html.perf-reduced .pf.leave .pf-in{transition:none}

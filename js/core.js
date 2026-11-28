@@ -24,13 +24,121 @@ window.rekoSite = (() => {
 })();
 
 rekoSite.part((site) => {
-  site.share({ $: () => $, $$: () => $$, root: () => root, reduceMotion: () => reduceMotion });
+  site.share({
+    $: () => $, $$: () => $$, root: () => root, reduceMotion: () => reduceMotion,
+    perfReduced: () => perfReduced, perfLow: () => perfLow, onPerf: () => onPerf, perfPulse: () => perfPulse,
+    watchVis: () => watchVis, onVisChange: () => onVisChange, rafCoalesce: () => rafCoalesce, onLayoutChange: () => onLayoutChange,
+  });
 
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
 
   const root = $('#app');
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const docEl = document.documentElement;
+  const rmQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let perfReduced = !!(rmQuery && rmQuery.matches);
+  let reduceMotion = perfReduced;
+  const hwLow = (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4) ||
+    (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4);
+  let fpsLow = false;
+  let perfLow = hwLow || perfReduced;
+
+  const perfCbs = new Set();
+  const onPerf = (cb) => { perfCbs.add(cb); return () => perfCbs.delete(cb); };
+  const syncPerfClasses = () => {
+    perfLow = hwLow || perfReduced || fpsLow;
+    docEl.classList.toggle('perf-reduced', perfReduced);
+    docEl.classList.toggle('perf-low', perfLow);
+  };
+  const notifyPerf = () => {
+    syncPerfClasses();
+    perfCbs.forEach((cb) => cb({ perfLow, perfReduced }));
+  };
+  syncPerfClasses();
+  if (rmQuery && rmQuery.addEventListener) {
+    rmQuery.addEventListener('change', (e) => {
+      perfReduced = e.matches;
+      reduceMotion = perfReduced;
+      notifyPerf();
+    });
+  }
+
+  const visCbs = new Set();
+  const onVisChange = (cb) => { visCbs.add(cb); return () => visCbs.delete(cb); };
+  if (document.hidden) docEl.classList.add('tab-hidden');
+  document.addEventListener('visibilitychange', () => {
+    docEl.classList.toggle('tab-hidden', document.hidden);
+    visCbs.forEach((cb) => cb(!document.hidden));
+  });
+
+  function watchVis(el, cb, opts = { rootMargin: '-2px 0px', threshold: 0 }) {
+    if (!el) return () => {};
+    let inView = false, last = null;
+    const emit = () => {
+      const cur = inView && !document.hidden;
+      if (cur !== last) { last = cur; cb(cur); }
+    };
+    const offVis = onVisChange(emit);
+    let io = null;
+    if ('IntersectionObserver' in window) {
+      io = new IntersectionObserver((ents) => {
+        inView = ents[ents.length - 1].isIntersecting;
+        emit();
+      }, opts);
+      io.observe(el);
+    } else {
+      inView = true;
+      emit();
+    }
+    return () => { offVis(); if (io) io.disconnect(); };
+  }
+
+  function rafCoalesce(fn) {
+    let id = 0, lastArgs = null;
+    const run = () => { id = 0; const a = lastArgs; lastArgs = null; fn(...a); };
+    const sched = (...args) => { lastArgs = args; if (!id) id = requestAnimationFrame(run); };
+    sched.flush = () => { if (id) { cancelAnimationFrame(id); run(); } };
+    sched.cancel = () => { if (id) { cancelAnimationFrame(id); id = 0; lastArgs = null; } };
+    return sched;
+  }
+
+  const layoutCbs = new Set();
+  window.addEventListener('resize', () => layoutCbs.forEach((cb) => cb(true)), { passive: true });
+  window.addEventListener('scroll', () => layoutCbs.forEach((cb) => cb(false)), { passive: true });
+  const onLayoutChange = (cb) => { layoutCbs.add(cb); return () => layoutCbs.delete(cb); };
+
+  // Demand-only FPS sampler: runs only during active scroll/drag bursts (0 idle rAF)
+  const FRAME_MS = 35, GAP_MS = 250, BURST_MS = 700, TRIGGER_STREAK = 8;
+  let pulseRaf = 0, burstUntil = 0, prevTs = 0, slowStreak = 0;
+  const pulseStep = (now) => {
+    pulseRaf = 0;
+    if (perfLow || document.hidden) { prevTs = 0; slowStreak = 0; return; }
+    if (prevTs) {
+      const dt = now - prevTs;
+      if (dt <= GAP_MS) {
+        if (dt > FRAME_MS) slowStreak++;
+        else slowStreak = 0;
+        if (slowStreak >= TRIGGER_STREAK) {
+          fpsLow = true;
+          prevTs = 0;
+          notifyPerf();
+          return;
+        }
+      }
+    }
+    prevTs = now;
+    if (now < burstUntil) pulseRaf = requestAnimationFrame(pulseStep);
+    else { prevTs = 0; slowStreak = 0; }
+  };
+  function perfPulse() {
+    if (perfLow || document.hidden || site.phase !== 'done') return;
+    burstUntil = performance.now() + BURST_MS;
+    if (!pulseRaf) { prevTs = 0; pulseRaf = requestAnimationFrame(pulseStep); }
+  }
+  const onBurst = () => { if (!perfLow && site.phase === 'done') perfPulse(); };
+  window.addEventListener('scroll', onBurst, { passive: true });
+  window.addEventListener('wheel', onBurst, { passive: true });
+  window.addEventListener('pointermove', (e) => { if (e.buttons) onBurst(); }, { passive: true });
 
   const year = $('#year');
   if (year) year.textContent = new Date().getFullYear();

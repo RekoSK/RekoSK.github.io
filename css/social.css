@@ -3,10 +3,10 @@
 .soc-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:clamp(32px,5vw,72px);align-items:center}
 .soc-text .about-p{margin-bottom:30px}
 .reels{display:flex;align-items:center;gap:18px}
-.reel-view{width:min(340px,78vw);aspect-ratio:9/17;overflow:hidden;border-radius:26px;background:#141414;box-shadow:0 0 0 2px #383838,0 24px 60px rgba(0,0,0,.45)}
+.reel-view{width:min(340px,78vw);aspect-ratio:9/17;overflow:hidden;border-radius:26px;background:#141414;box-shadow:0 0 0 2px #383838,0 24px 60px rgba(0,0,0,.45);contain:layout style}
 .reel-track{height:100%;transition:transform .7s cubic-bezier(.65,0,.25,1)}
 .reel-page{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:14px}
-.reel-phone{position:relative;width:100%;height:100%;border-radius:16px;overflow:hidden;background:#0b0b0b;box-shadow:inset 0 0 0 2px #2c2c2c}
+.reel-phone{position:relative;width:100%;height:100%;border-radius:16px;overflow:hidden;background:#0b0b0b;box-shadow:inset 0 0 0 2px #2c2c2c;contain:layout style}
 .reel-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
 /* consent notice in front of each Instagram embed: nothing loads from Meta until "Load videos" */
 .reel-gate{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:10px;padding:22px 20px;background:repeating-linear-gradient(-45deg,#151515 0 14px,#121212 14px 28px);overflow:auto}
@@ -41,3 +41,4 @@
 
 /* social title: the one-line highlight must not run under the reels phone when the columns get narrow */
 @media (min-width:901px) and (max-width:1250px){#social .soc-text .lead{font-size:clamp(16px,1.9vw,22px)}}
+html.perf-reduced .reel-track{transition:none}

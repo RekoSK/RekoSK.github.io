@@ -1,0 +1,10 @@
+/* rekosk.dev: 404.html — the "page not found" page. Looks like the mobile heads-up (css/performance.css), with two buttons */
+.nf .pf-h{font-size:clamp(56px,14vw,120px)}
+/* the button row takes the place of the heads-up's single "Got it" pill */
+.nf .nf-btns{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;min-height:0;padding:0;font-size:inherit}
+.nf-btns .btn{min-height:54px;padding:0 30px;font-size:16px;font-weight:700}
+.nf-btns .btn:active{scale:.94;transition:scale .12s}
+.nf-btns [hidden]{display:none}
+.nf-btns .btn.go{animation:pfPop .35s cubic-bezier(.34,1.56,.64,1)}
+/* phones: smaller pills so both fit side by side */
+@media (max-width:560px){.nf .nf-btns{gap:10px;margin-top:26px}.nf-btns .btn{min-height:44px;padding:0 18px;font-size:14px;gap:8px}.nf-btns .btn .ico{width:16px;height:16px}}

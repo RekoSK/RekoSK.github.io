@@ -67,3 +67,9 @@
 .fav-desc{display:block;max-width:34em;margin:0 0 4px;font:400 13px/1.6 'Poppins',sans-serif;letter-spacing:0;color:var(--mid);white-space:normal}
 .lang-track:empty{display:none}
 .lang-strip:not(.scrolling){overflow:visible}
+#about.sec-paused .lang-strip.scrolling .lang-track{animation-play-state:paused}
+#about:not(.sec-paused) .now-fav.open .lang-strip.scrolling .lang-track{will-change:transform}
+html.perf-low .fav-logo{filter:none}
+html.perf-low .lg-rust{filter:invert(1)!important}
+html.perf-reduced .lang-strip.scrolling .lang-track{animation:none}
+html.perf-reduced .lang-strip.scrolling{overflow-x:auto}

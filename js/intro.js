@@ -2,7 +2,7 @@
 'use strict';
 
 rekoSite.part((site) => {
-  const { $, $$, root, reduceMotion, sfx, sndHint, setSound, playSound, stopSounds, fadeSound, ui, lake } = site;
+  const { $, $$, root, reduceMotion, sfx, sndHint, setSound, playSound, stopSounds, fadeSound, ui, lake, watchVis, onPerf, onLayoutChange, rafCoalesce } = site;
   site.share({
     GREETINGS: () => GREETINGS, gWord: () => gWord, buildWord: () => buildWord, phase: () => phase,
     toTop: () => toTop, startIntro: () => startIntro, finishIntro: () => finishIntro, logoBtn: () => logoBtn,
@@ -15,9 +15,11 @@ rekoSite.part((site) => {
   /* ---------- greeting rotator ---------- */
   const gWord = $('#gword');
   const gLine = $('.g-l1');
+  const topSec = $('#top');
   let gi = 0;
   let gTimer = 0;
   let gBusy = false;
+  let topVis = true;
 
   function buildWord(word) {
     let i = 0;
@@ -56,8 +58,22 @@ rekoSite.part((site) => {
 
   function startGreeting() {
     clearInterval(gTimer);
+    gTimer = 0;
+    if (!topVis || document.hidden || site.perfReduced) return;
     gTimer = setInterval(nextGreeting, GREET_EVERY);
   }
+
+  if (topSec) {
+    watchVis(topSec, (vis) => {
+      topVis = vis;
+      if (!vis) { clearInterval(gTimer); gTimer = 0; }
+      else if (phase === 'done' && !site.perfReduced) startGreeting();
+    });
+  }
+  onPerf(({ perfReduced }) => {
+    if (perfReduced) { clearInterval(gTimer); gTimer = 0; }
+    else if (phase === 'done' && topVis && !document.hidden) startGreeting();
+  });
 
   gWord.addEventListener('click', () => {
     if (phase !== 'done') return;
@@ -81,24 +97,33 @@ rekoSite.part((site) => {
   const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
 
+  // every (re)load starts at the top with the intro, never where the browser left off
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  const toTop = () => window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  // some browsers (Firefox, the artifact frame) still put the old position back late, after load:
+  // while the intro is locked, any scroll gets snapped back to the top (detached once phase === 'done')
+  let scrollBound = false;
+  const snapTop = () => {
+    if (phase !== 'done' && (window.scrollY || window.scrollX)) toTop();
+  };
+  const syncScrollLock = (locked) => {
+    if (locked && !scrollBound) { scrollBound = true; window.addEventListener('scroll', snapTop, { passive: true }); }
+    else if (!locked && scrollBound) { scrollBound = false; window.removeEventListener('scroll', snapTop); }
+  };
+  syncScrollLock(true);
+
   function setPhase(next) {
     root.classList.remove('ph-' + phase);
     phase = next;
     void root.offsetWidth; // makes the same animation restart cleanly
     root.classList.add('ph-' + next);
     // no scrolling away while the intro plays: only "Skip intro" (or the intro ending) lets you out
-    document.documentElement.classList.toggle('intro-lock', next !== 'done');
-    if (next === 'done') document.dispatchEvent(new CustomEvent('reko:intro-done')); // the save-file notice waits for it
+    const locked = next !== 'done';
+    document.documentElement.classList.toggle('intro-lock', locked);
+    syncScrollLock(locked);
+    if (!locked) document.dispatchEvent(new CustomEvent('reko:intro-done')); // the save-file notice waits for it
   }
 
-  // every (re)load starts at the top with the intro, never where the browser left off
-  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-  const toTop = () => window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-  // some browsers (Firefox, the artifact frame) still put the old position back late, after load:
-  // while the intro is locked, any scroll gets snapped back to the top
-  window.addEventListener('scroll', () => {
-    if (phase !== 'done' && (window.scrollY || window.scrollX)) toTop();
-  }, { passive: true });
   // and leave the page at the top, so there is no old position for the browser to remember
   const leaveTop = () => { document.documentElement.style.scrollBehavior = 'auto'; toTop(); };
   window.addEventListener('pagehide', leaveTop);
@@ -111,6 +136,7 @@ rekoSite.part((site) => {
     stopSounds();
     site.closeMenu();
     sndHint.hidden = true;
+    $$('.look', logoBtn).forEach((l) => { l.style.transform = ''; });
     introAt = Date.now();
     root.classList.remove('rv');
     hideGreeting();
@@ -187,6 +213,7 @@ rekoSite.part((site) => {
      letters one after another. Moving away morphs them back and the logo grows back behind the text. */
   const gName = $('#gName');
   const gCells = $$('.gn-ch', gName);
+  const gUlOr = $('.g-ul-or', gName);
   const SWAP_AT = [450, 800, 1150, 1500]; // ms of holding before R, e, k, o change
   const BACK_STEP = 140;                  // ms between letters when morphing back
   const MORPH_MS = 900;                   // one letter's morph (matches the CSS transitions)
@@ -195,8 +222,9 @@ rekoSite.part((site) => {
   // fix each letter slot to its text width (in em) so it can animate to the logo letter's width
   function measureName() {
     const fs = parseFloat(getComputedStyle(gName).fontSize);
-    gCells.forEach((cell) => {
-      const w = $('.gn-t', cell).getBoundingClientRect().width;
+    const widths = gCells.map((cell) => $('.gn-t', cell).getBoundingClientRect().width);
+    gCells.forEach((cell, i) => {
+      const w = widths[i];
       if (w && fs) cell.style.setProperty('--tw', (w / fs).toFixed(3) + 'em');
     });
   }
@@ -238,7 +266,7 @@ rekoSite.part((site) => {
       logoBtn.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) scale(${s.toFixed(4)})`;
       lgPoke.style.opacity = (0.42 + 0.58 * rP).toFixed(3);
       lgPoke.style.setProperty('--lgf', (1 - rP).toFixed(3)); // fade to black blends out on the way
-      rRaf = requestAnimationFrame(renderR); // keep following the "R" while it's out
+      if (rTween || ulRaf || ulTw.some(Boolean)) rRaf = requestAnimationFrame(renderR); // follow only while morphing
     } else if (rTween) {
       rRaf = requestAnimationFrame(renderR); // still at 0 but a tween is running: keep going
     } else {
@@ -250,6 +278,12 @@ rekoSite.part((site) => {
       bigRect = null;
     }
   }
+  onLayoutChange((isResize) => {
+    if (isResize) {
+      bigRect = null;
+      if (rP > 0 && !rRaf) rRaf = requestAnimationFrame(renderR);
+    }
+  });
 
   /* the orange underline follows the morph itself: its fill = how far the four letters have turned (R = the logo),
      so a quick in / out can never leave it full while the logo is still big, or empty while it's small */
@@ -270,7 +304,7 @@ rekoSite.part((site) => {
       if (t >= 1) { ulP[i] = tw.to; ulTw[i] = null; } else busy = true;
     });
     const p = (rP + ulP[1] + ulP[2] + ulP[3]) / 4; // the R part tracks the logo itself
-    gName.style.setProperty('--ulp', p.toFixed(4));
+    if (gUlOr) gUlOr.style.setProperty('--ulp', p.toFixed(4));
     if (busy || rTween) ulRaf = requestAnimationFrame(renderUl);
   }
 
@@ -337,7 +371,7 @@ rekoSite.part((site) => {
   }
 
   gName.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') startHold(); });
-  gName.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !holding) startHold(); }); // in case the enter was missed
+  gName.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !holding && !wantHold) startHold(); }); // in case the enter was missed
   gName.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { clearTimeout(leaveTimer); leaveTimer = setTimeout(endHold, 120); } }); // small grace: the name changes width while morphing
   gName.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') startHold(); }); // touch: press and hold
   ['pointerup', 'pointercancel'].forEach((t) => gName.addEventListener(t, (e) => { if (e.pointerType !== 'mouse') endHold(); }));
@@ -358,5 +392,5 @@ rekoSite.part((site) => {
     // the grown + tilted pose is ~1.3x the logo's width; keep it on screen too
     root.style.setProperty('--ps', Math.min(is * 1.25, (vw * 0.82) / (S * 1.3)).toFixed(3));
   }
-  window.addEventListener('resize', sizeIntro);
+  window.addEventListener('resize', rafCoalesce(sizeIntro));
 });
