@@ -120,13 +120,17 @@ rekoSite.part((site) => {
   // ...and count the blinks: 200 in one visit (resets on reload) completes "Blinker"
   let blinks = 0;
   // blink counter under the eyes sticker (started as debug, kept on purpose)
-  const dbgBlinks = document.createElement('span'); dbgBlinks.className = 'dbg-blinks'; dbgBlinks.textContent = '0'; $('.stk-eyes').appendChild(dbgBlinks);
+  const dbgBlinks = document.createElement('span');
+  const blinkCount = document.createTextNode('0');
+  dbgBlinks.className = 'dbg-blinks';
+  dbgBlinks.append(blinkCount);
+  eyesStk.appendChild(dbgBlinks);
   let blinkAt = 0;
   $('.stk-eyes').addEventListener('pointerleave', () => { if (performance.now() - blinkAt < 360) fadeSound(sfx.blink, 0.12); });
   $('.stk-eyes').addEventListener('pointerenter', () => {
     blinkAt = performance.now();
     playSound('blink');
     if (++blinks >= 200) site.ach.unlock('about-blink');
-    dbgBlinks.textContent = blinks;
+    blinkCount.data = String(blinks);
   });
 });

@@ -190,11 +190,12 @@ rekoSite.part((site) => {
   const SC_W = 600, SC_H = 180;
   const LB_END = '<div class="lb-note lb-sc lb-zoomable" role="button" tabindex="0" aria-label="Zoom in on the secret codes"><b>SECRET CODES</b><em>for the terminal</em>'
     + `<span class="sc-box"><span class="sc-txt">duhel<br>rekoboss</span><canvas class="sc-foil" width="${SC_W}" height="${SC_H}" aria-hidden="true"></canvas></span></div>`;
-  const SC = { mask: null, tex: null, last: null, live: null, t: 0, cv: null, rect: null };
+  const SC = { mask: null, maskCtx: null, tex: null, last: null, live: null, foils: new Set(), t: 0, cv: null, rect: null };
   onLayoutChange(() => { SC.rect = null; });
   function scInit() {
     if (SC.mask) return;
     SC.mask = Object.assign(document.createElement('canvas'), { width: SC_W, height: SC_H });
+    SC.maskCtx = SC.mask.getContext('2d', { willReadFrequently: true });
     const t = SC.tex = Object.assign(document.createElement('canvas'), { width: SC_W, height: SC_H });
     const c = t.getContext('2d');
     const g = c.createLinearGradient(0, 0, SC_W, SC_H);
@@ -213,40 +214,26 @@ rekoSite.part((site) => {
     c.font = "800 34px Poppins, sans-serif";
     c.fillText('SCRATCH HERE', SC_W / 2, SC_H / 2);
   }
-  // draw the foil, minus what's scraped off, on every copy of the paper
-  function scRender() {
-    if (!SC.mask) return;
-    $$('.sc-foil').forEach((cv) => {
-      const c = cv.getContext('2d');
-      c.globalCompositeOperation = 'copy';
-      c.drawImage(SC.tex, 0, 0);
-      c.globalCompositeOperation = 'destination-out';
-      c.drawImage(SC.mask, 0, 0);
-      c.globalCompositeOperation = 'source-over';
-    });
+  // Restore the texture and subtract the shared mask just in the area that changed.
+  function scRender(cv, x = 0, y = 0, w = SC_W, h = SC_H) {
+    const c = cv.getContext('2d');
+    c.clearRect(x, y, w, h);
+    c.drawImage(SC.tex, x, y, w, h, x, y, w, h);
+    c.globalCompositeOperation = 'destination-out';
+    c.drawImage(SC.mask, x, y, w, h, x, y, w, h);
+    c.globalCompositeOperation = 'source-over';
   }
   // the carried coin moved over the open logbook: x, y = where its edge touches (screen), speed in px per ms
   function scScrape(x, y, speed) {
-    const reach = SC.live && SC.live(); // set by openLog: the foil copy showing right now (none mid-turn or covered)
-    let cv = null, r = null;
-    if (reach && reach.length) {
-      if (SC.cv && reach.includes(SC.cv) && SC.rect) {
-        const cr = SC.rect;
-        if (x >= cr.left && x <= cr.right && y >= cr.top && y <= cr.bottom) { cv = SC.cv; r = cr; }
-      }
-      if (!cv) {
-        for (let i = 0; i < reach.length; i++) {
-          const c0 = reach[i], cr = c0.getBoundingClientRect();
-          if (x >= cr.left && x <= cr.right && y >= cr.top && y <= cr.bottom) {
-            cv = SC.cv = c0; r = SC.rect = cr; break;
-          }
-        }
-      }
-    }
+    const cv = SC.live && SC.live(); // the visible foil (none mid-turn or covered)
     if (!cv) { scLift(); return; }
+    const contains = (r) => r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    const r = SC.cv === cv && contains(SC.rect) ? SC.rect : cv.getBoundingClientRect();
+    if (!contains(r)) { scLift(); return; }
+    SC.cv = cv; SC.rect = r;
     const k = SC_W / r.width;
     const px = (x - r.left) * k, py = (y - r.top) * SC_H / r.height, rad = 9 * k;
-    const c = SC.mask.getContext('2d');
+    const c = SC.maskCtx;
     const bare = c.getImageData(Math.min(SC_W - 1, px | 0), Math.min(SC_H - 1, py | 0), 1, 1).data[3] > 200; // already scraped here
     c.fillStyle = c.strokeStyle = '#000';
     c.lineCap = c.lineJoin = 'round';
@@ -259,7 +246,10 @@ rekoSite.part((site) => {
       c.fill();
     }
     SC.last = { cv, px, py };
-    scRender();
+    const pad = Math.ceil(1.7 * rad) + 1; // include the ragged edge and its antialiasing
+    const x0 = Math.max(0, Math.floor(Math.min(l.px, px) - pad)), y0 = Math.max(0, Math.floor(Math.min(l.py, py) - pad));
+    const x1 = Math.min(SC_W, Math.ceil(Math.max(l.px, px) + pad)), y1 = Math.min(SC_H, Math.ceil(Math.max(l.py, py) + pad));
+    SC.foils.forEach((foil) => scRender(foil, x0, y0, x1 - x0, y1 - y0));
     scCheck(cv, r);
     if (site.coin) site.coin.el.classList.add('foil');
     try { ui.foilMove(speed, bare); } catch (err) {}
@@ -275,7 +265,7 @@ rekoSite.part((site) => {
     scCheckT = now;
     const txt = $('.sc-txt', cv.parentNode);
     if (!txt) return;
-    const kx = SC_W / r.width, ky = SC_H / r.height, c = SC.mask.getContext('2d');
+    const kx = SC_W / r.width, ky = SC_H / r.height, c = SC.maskCtx;
     const read = [...txt.childNodes].filter((n) => n.nodeType === 3 && n.data.trim()).some((n) => {
       const rg = document.createRange();
       rg.selectNodeContents(n);
@@ -334,8 +324,10 @@ rekoSite.part((site) => {
       + '<button class="lb-arr lb-next" type="button" aria-label="Next page">' + arr('M9 5l7 7-7 7') + '</button>'
       + '<button class="lb-x" type="button" aria-label="Close the logbook">' + arr('M6 6l12 12M18 6L6 18') + '</button></div>';
     scInit();
+    const foil = $('.sc-foil', lb);
+    SC.foils.add(foil);
     document.body.appendChild(lb);
-    scRender();
+    scRender(foil);
     const stage = $('.lb-stage', lb), book = $('.lb-book', lb), L = $$('.lb-leaf', lb), prev = $('.lb-prev', lb), next = $('.lb-next', lb);
     let page = 0, busy = false, closing = false;
     // stacking: leaves still on the right, the top one first; leaves turned to the left, the last turned one on top
@@ -393,6 +385,7 @@ rekoSite.part((site) => {
       if (!reduceMotion) await stage.animate([{ transform: 'none' }, { transform: fromLog() }], { duration: 480, easing: 'cubic-bezier(.5,0,.75,.4)', fill: 'forwards' }).finished.catch(() => {});
       log.style.visibility = '';
       lb.remove();
+      SC.foils.clear();
       SC.live = null;
       scLift();
       document.removeEventListener('keydown', key, true);
@@ -433,7 +426,11 @@ rekoSite.part((site) => {
       c.style.cssText = `left:50%;top:50%;right:auto;bottom:auto;box-sizing:border-box;width:${w}px;height:${h}px;padding:${getComputedStyle(el).padding};margin:${-h / 2}px 0 0 ${-w / 2}px;rotate:none`;
       z.appendChild(c);
       lb.appendChild(z);
-      scRender(); // a copied canvas is blank: draw the scratch foil on it
+      const zoomFoil = $('.sc-foil', c);
+      if (zoomFoil) {
+        SC.foils.add(zoomFoil);
+        scRender(zoomFoil); // a copied canvas is blank
+      }
       const from = `translate(${(r.left + r.width / 2 - innerWidth / 2).toFixed(1)}px,${(r.top + r.height / 2 - innerHeight / 2).toFixed(1)}px) rotate(${parseFloat(getComputedStyle(el).rotate) || 0}deg) scale(1)`;
       const to = `translate(0px,0px) rotate(0deg) scale(${k.toFixed(3)})`;
       c.style.transform = to;
@@ -443,6 +440,7 @@ rekoSite.part((site) => {
       if (!reduceMotion) c.animate([{ transform: from }, { transform: to }], { duration: 480, easing: 'cubic-bezier(.2,.8,.2,1)' });
       let out = false;
       zoom = {
+        foil: zoomFoil,
         async close() {
           if (out) return;
           out = true;
@@ -451,6 +449,7 @@ rekoSite.part((site) => {
           if (!reduceMotion) await c.animate([{ transform: to }, { transform: from }], { duration: 400, easing: 'cubic-bezier(.5,0,.75,.4)', fill: 'forwards' }).finished.catch(() => {});
           el.style.visibility = '';
           z.remove();
+          if (zoomFoil) SC.foils.delete(zoomFoil);
           zoom = null;
           el.focus({ preventScroll: true });
         },
@@ -460,8 +459,8 @@ rekoSite.part((site) => {
     // which copy of the scratch foil the coin can reach right now: the zoomed one, or the one in the book (at its end)
     SC.live = () => {
       if (closing || !lb.isConnected) return null;
-      if (zoom) return $$('.lb-zoom .sc-foil', lb);
-      return page === LB_LEAVES && !busy ? $$('.lb-board .sc-foil', lb) : null;
+      if (zoom) return zoom.foil;
+      return page === LB_LEAVES && !busy ? foil : null;
     };
     $$('.lb-zoomable', lb).forEach((el) => {
       el.addEventListener('click', (e) => { e.stopPropagation(); zoomIn(el); });

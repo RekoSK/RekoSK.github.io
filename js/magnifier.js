@@ -21,14 +21,16 @@ rekoSite.part((site) => {
     const langBox = $('#favBox', magSrc);
     const linuxBox = $('#linuxBox', magSrc);
     const langStrip = langBox ? $('.lang-strip', langBox) : null;
+    const srcTerm = linuxBox ? $('.term', linuxBox) : null;
     const ov = document.createElement('div');
     ov.className = 'mag-ov';
     ov.setAttribute('aria-hidden', 'true');
     aboutSec.appendChild(ov);
     const ZOOM = 1.9, RING = 9;
     let copy = null, dirty = true, lastClone = 0, live = false, wasOver = false;
-    let srcToCp = new Map(), cpStickers = [], cpStrips = [], scrollPairs = [], inputPairs = [], srcTerm = null;
+    let srcToCp = new Map(), cpStickers = [], cpStrips = [], scrollPairs = [], inputPairs = [];
     const pendingStyles = new Set();
+    const geometryAnimations = new Set();
     let syncRaf = 0, cloneTimer = 0, magSrcW = 0, lensW = 0, lastR = -1;
 
     const syncAttr = (src, cp, name) => {
@@ -57,7 +59,7 @@ rekoSite.part((site) => {
       // walk both trees side by side (Elements + Text nodes) so mutations mirror in O(1) without re-cloning
       const toSrc = new Map();
       srcToCp = new Map();
-      cpStickers = []; cpStrips = []; scrollPairs = []; inputPairs = []; srcTerm = null;
+      cpStickers = []; cpStrips = []; scrollPairs = []; inputPairs = [];
       const walk = (el, cp) => {
         if (magStk.contains(el)) return;
         toSrc.set(cp, el);
@@ -66,8 +68,7 @@ rekoSite.part((site) => {
           if (el.scrollTop || el.scrollLeft || el.matches('.term, .lang-strip')) scrollPairs.push([el, cp]);
           if (el.matches('input, textarea')) inputPairs.push([el, cp]);
           if (el.classList.contains('stk') && el !== magStk) cpStickers.push({ src: el, cp, show: true });
-          if (el.classList.contains('lang-strip')) cpStrips.push({ src: el, cp, track: $('.lang-track', cp), show: false });
-          if (el.classList.contains('term')) srcTerm = el;
+          if (el.classList.contains('lang-strip')) cpStrips.push({ src: el, cp, show: false });
           const sc = el.childNodes, cc = cp.childNodes;
           for (let i = 0; i < sc.length && i < cc.length; i++) walk(sc[i], cc[i]);
         }
@@ -89,30 +90,39 @@ rekoSite.part((site) => {
       // line the copy's animations up with the real ones; one-off animations that already ended on the page are skipped
       try {
         const srcAnims = magSrc.getAnimations({ subtree: true });
+        const byTarget = new Map();
+        srcAnims.forEach((an) => {
+          const target = an.effect?.target;
+          if (!target) return;
+          if (!byTarget.has(target)) byTarget.set(target, []);
+          byTarget.get(target).push(an);
+        });
         c.getAnimations({ subtree: true }).forEach((an) => {
           const fx = an.effect, el = fx && toSrc.get(fx.target);
-          const match = el && srcAnims.find((sa) => sa.effect && sa.effect.target === el && sa.effect.pseudoElement === fx.pseudoElement && sa.animationName === an.animationName);
+          const match = byTarget.get(el)?.find((sa) => sa.effect.pseudoElement === fx.pseudoElement && sa.animationName === an.animationName);
           if (match) { an.currentTime = match.currentTime; if (match.playState === 'paused') an.pause(); }
           else if (fx.getComputedTiming().endTime !== Infinity) an.finish();
         });
       } catch (err) {}
     };
 
+    const containsPoint = (r, x, y) => r && x > r.left && x < r.right && y > r.top && y < r.bottom;
+
     const sync = () => {
       if (!live) return;
-      // 1. ALL DOM reads first (no writes yet)
       const lr = lens.getBoundingClientRect();
       const sr = aboutSec.getBoundingClientRect();
       const gone = !magStk.isConnected || magStk.classList.contains('poof') || lr.width < 4;
       const inVp = lr.bottom > -24 && lr.top < window.innerHeight + 24;
       const over = !gone && inVp && lr.right > sr.left && lr.left < sr.right && lr.bottom > sr.top && lr.top < sr.bottom;
-      wasOver = over;
       if (!over) {
+        wasOver = false;
         pendingStyles.clear();
         magStk.classList.toggle('mag-on', false);
         ov.classList.toggle('on', false);
         return;
       }
+      wasOver = true;
 
       const now = performance.now();
       let freshCopy = false;
@@ -138,47 +148,25 @@ rekoSite.part((site) => {
         s.show = !!(r && r.width > 0 && r.right >= cx - pad && r.left <= cx + pad && r.bottom >= cy - pad && r.top <= cy + pad);
       }
 
+      let langRect = null;
       for (let i = 0; i < cpStrips.length; i++) {
         const s = cpStrips[i];
         const r = s.src.getBoundingClientRect();
+        if (s.src === langStrip) langRect = r;
         s.show = r.width > 0 && r.height > 0 && r.right > cx - R && r.left < cx + R && r.bottom > cy - R && r.top < cy + R;
       }
 
       let overTerm = false;
-      if (srcTerm && srcTerm.isConnected && (!linuxBox || linuxBox.classList.contains('open'))) {
+      let fetchHit = false;
+      if (srcTerm && linuxBox.classList.contains('open')) {
         const r = srcTerm.getBoundingClientRect();
         overTerm = r.width > 0 && r.height > 0 && r.right > cx - R && r.left < cx + R && r.bottom > cy - R && r.top < cy + R;
+        if (containsPoint(r, cx, cy)) fetchHit = $$('.ff.ff-done', srcTerm).some((ff) => containsPoint(ff.getBoundingClientRect(), cx, cy));
       }
 
-      const scrollVals = [];
-      for (let i = 0; i < scrollPairs.length; i++) {
-        const [el, cp] = scrollPairs[i];
-        scrollVals.push([cp, el.scrollTop, el.scrollLeft]);
-      }
-
-      let fetchHit = false;
-      const ffs = $$('.ff.ff-done', magSrc);
-      for (let i = 0; i < ffs.length; i++) {
-        const ff = ffs[i], term = ff.closest('.term');
-        const fr = ff.getBoundingClientRect(), vr = term ? term.getBoundingClientRect() : fr;
-        if (cx > Math.max(fr.left, vr.left) && cx < Math.min(fr.right, vr.right) && cy > Math.max(fr.top, vr.top) && cy < Math.min(fr.bottom, vr.bottom)) {
-          fetchHit = true; break;
-        }
-      }
-
-      let pyHit = false;
-      if (langBox && langBox.classList.contains('open') && langStrip) {
-        const vr = langStrip.getBoundingClientRect();
-        if (vr.width > 0 && vr.height > 0) {
-          const pys = $$('.lang-item[aria-label="Python"]', langBox);
-          for (let i = 0; i < pys.length; i++) {
-            const ir = pys[i].getBoundingClientRect();
-            if (cx > Math.max(ir.left, vr.left) && cx < Math.min(ir.right, vr.right) && cy > Math.max(ir.top, vr.top) && cy < Math.min(ir.bottom, vr.bottom)) {
-              pyHit = true; break;
-            }
-          }
-        }
-      }
+      const pyHit = containsPoint(langRect, cx, cy) &&
+        $$('.lang-item[aria-label="Python"]', langBox).some((item) => containsPoint(item.getBoundingClientRect(), cx, cy));
+      const scrollVals = scrollPairs.map(([el, cp]) => [cp, el.scrollTop, el.scrollLeft]);
 
       // 2. ALL DOM writes together
       magStk.classList.toggle('mag-on', true);
@@ -222,15 +210,21 @@ rekoSite.part((site) => {
       if (pyHit) document.dispatchEvent(new CustomEvent('reko:mag-python'));
     };
 
+    const syncFrame = () => {
+      syncRaf = 0;
+      sync();
+      // Hovering, grabbing and releasing can change the lens geometry between pointer events.
+      if (geometryAnimations.size) scheduleSync();
+    };
     scheduleSync = (immediate = false, movedEl = null) => {
       if (!live) return;
       if (movedEl) pendingStyles.add(movedEl);
       if (immediate) {
-        if (syncRaf) { cancelAnimationFrame(syncRaf); syncRaf = 0; }
-        sync();
+        if (syncRaf) cancelAnimationFrame(syncRaf);
+        syncFrame();
         return;
       }
-      if (!syncRaf) syncRaf = requestAnimationFrame(() => { syncRaf = 0; sync(); });
+      if (!syncRaf) syncRaf = requestAnimationFrame(syncFrame);
     };
 
     // mirror attribute/text changes directly in O(1); re-clone only on structural childList changes (debounced 150 ms)
@@ -266,10 +260,19 @@ rekoSite.part((site) => {
       if (needSync && live) scheduleSync();
     }).observe(magSrc, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'aria-expanded', 'hidden', 'src', 'style'], characterData: true });
 
-    $$('.term, .lang-strip', magSrc).forEach((el) => el.addEventListener('scroll', () => scheduleSync(), { passive: true }));
+    magSrc.addEventListener('scroll', () => scheduleSync(), { capture: true, passive: true });
     magSrc.addEventListener('input', () => scheduleSync());
     magStk.addEventListener('pointerenter', () => scheduleSync());
     magStk.addEventListener('pointerleave', () => scheduleSync());
+    const trackGeometry = (e) => {
+      const name = e.propertyName || e.animationName;
+      if (e.target !== magStk || !['scale', 'rotate', 'translate', 'stkPopIn'].includes(name)) return;
+      if (e.type === 'transitionrun' || e.type === 'animationstart') geometryAnimations.add(name);
+      else geometryAnimations.delete(name);
+      scheduleSync();
+    };
+    ['transitionrun', 'transitionend', 'transitioncancel', 'animationstart', 'animationend', 'animationcancel']
+      .forEach((type) => magStk.addEventListener(type, trackGeometry));
     onLayoutChange((isResize) => {
       if (isResize) { magSrcW = 0; lensW = 0; }
       if (!live) return;

@@ -30,13 +30,16 @@ rekoSite.part((site) => {
       { w: 432, h: 297, ox: 190, pat: null, tw: 0, th: 0, oxPx: 0 },
       { w: 720, h: 495, ox: 70, pat: null, tw: 0, th: 0, oxPx: 0 },
     ];
-    let rainVis = false, rainRaf = 0, ready = false, cw = 0, ch = 0, dpr = 1, lastDraw = 0, lastTs = 0, elapsed = 0, scrollPauseUntil = 0;
+    const RAIN_FRAME_MS = 66;
+    let rainVis = false, rainRaf = 0, rainTimer = 0, ready = false, cw = 0, ch = 0, dpr = 1;
+    let lastDraw = 0, startedAt = null, elapsed = 0, scrollPauseUntil = 0;
+    const rainTime = (now) => (elapsed + (startedAt === null ? 0 : now - startedAt)) % 34000;
 
-    const drawRain = () => {
+    const drawRain = (now = performance.now()) => {
       if (!ctx || !ready || !cw || !ch || !cv.width || !cv.height) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cv.width, cv.height);
-      const ph = (elapsed / 34000) % 1;
+      const ph = rainTime(now) / 34000;
       for (let i = 0; i < LAYERS.length; i++) {
         const L = LAYERS[i];
         if (!L.pat) continue;
@@ -81,25 +84,37 @@ rekoSite.part((site) => {
       }
     };
 
-    const stepRain = (now) => {
+    const rainCanRun = () => cv.isConnected && ready && rainVis && !document.hidden && !site.perfLow && !site.perfReduced;
+    const rainDrawDue = () => Math.max(lastDraw + RAIN_FRAME_MS, scrollPauseUntil);
+
+    function stepRain(now) {
       rainRaf = 0;
-      if (!cv.isConnected || !rainVis || document.hidden || site.perfLow || site.perfReduced) { lastTs = 0; return; }
-      if (lastTs) elapsed = (elapsed + (now - lastTs)) % 34000;
-      lastTs = now;
-      if (now >= scrollPauseUntil && now - lastDraw >= 66) {
+      if (!rainCanRun()) return;
+      if (startedAt === null) startedAt = now;
+      if (now >= rainDrawDue()) {
         lastDraw = now;
-        drawRain();
+        drawRain(now);
       }
-      rainRaf = requestAnimationFrame(stepRain);
-    };
+      // Wake shortly before the next paint so skipped display frames do no work.
+      const delay = rainDrawDue() - performance.now() - 8;
+      if (delay > 0) {
+        rainTimer = setTimeout(() => {
+          rainTimer = 0;
+          rainRaf = requestAnimationFrame(stepRain);
+        }, delay);
+      } else {
+        rainRaf = requestAnimationFrame(stepRain);
+      }
+    }
 
     const syncRainLoop = () => {
-      const run = cv.isConnected && ready && rainVis && !document.hidden && !site.perfLow && !site.perfReduced;
-      if (run) {
-        if (!rainRaf) { lastTs = 0; lastDraw = 0; rainRaf = requestAnimationFrame(stepRain); }
+      if (rainCanRun()) {
+        if (!rainRaf && !rainTimer) { lastDraw = 0; rainRaf = requestAnimationFrame(stepRain); }
       } else {
         if (rainRaf) { cancelAnimationFrame(rainRaf); rainRaf = 0; }
-        lastTs = 0;
+        if (rainTimer) { clearTimeout(rainTimer); rainTimer = 0; }
+        elapsed = rainTime(performance.now());
+        startedAt = null;
         drawRain();
       }
     };

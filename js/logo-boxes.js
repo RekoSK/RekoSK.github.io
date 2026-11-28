@@ -29,8 +29,9 @@ rekoSite.part((site) => {
       strip.classList.add('scrolling');
       site.magSync?.();
     }
-    window.addEventListener('resize', rafCoalesce(() => { if (favBox && favBox.classList.contains('open')) fitLangs(); }));
-    if (favBox) $$('.lang-track img', favBox).forEach((img) => img.addEventListener('load', () => { if (favBox.classList.contains('open')) fitLangs(); }));
+    const fitOpenBox = rafCoalesce(() => { if (favBox.classList.contains('open')) fitLangs(); });
+    window.addEventListener('resize', fitOpenBox);
+    $$('.lang-track img', favBox).forEach((img) => img.addEventListener('load', fitOpenBox));
     // clicking a logo stops the loop, enlarges it and shows its name; clicking it again (or another one) moves on
     function selectLang(item) {
       const strip = $('.lang-strip', favBox);
@@ -162,12 +163,14 @@ rekoSite.part((site) => {
           let p = 0, i = 0, n = 0;
           const finish = () => { clearInterval(tw); caret.remove(); later.forEach((c) => { c.style.visibility = ''; }); busy = false; if (favBox.classList.contains('open')) term.scrollTop = term.scrollHeight; site.magSync?.(); if (then) then(); };
           const step = () => {
+            let lastNode;
             for (let k = 0; k < 2 && p < parts.length; k++) {
               const [node, full] = parts[p];
               node.data = full.slice(0, ++i);
-              node.after(caret);
+              lastNode = node;
               if (i >= full.length) { p++; i = 0; }
             }
+            if (lastNode && lastNode.nextSibling !== caret) lastNode.after(caret);
             if (++n % 2 === 0) try { ui.play('tick', 3200, 0.02); } catch (err) {}
             if (favBox.classList.contains('open') && !document.hidden) term.scrollTop = term.scrollHeight;
             site.magSync?.();

@@ -27,6 +27,15 @@ rekoSite.part((site) => {
   let bhItems = null, bhView = null; // the loot (made on first unlock) and the birdhouse window's photo area it lives in
   const bhWinOpen = () => bhView && bhView.isConnected && !bhView.closest('.closing');
   const inRect = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  const moveCarried = (el, x, y) => {
+    el.style.translate = `calc(${x.toFixed(1)}px - 50%) calc(${y.toFixed(1)}px - 50%)`;
+  };
+  const placeCarried = (el, x, y) => {
+    if (el.parentNode !== document.body) document.body.appendChild(el);
+    el.style.setProperty('--x', '0px');
+    el.style.setProperty('--y', '0px');
+    moveCarried(el, x, y);
+  };
   // where: 'win' (fx, fy = fractions of the photo, so it scales with the window), 'sec' (fx of the section's width,
   // y in px from its top, so it scrolls with the page), 'drag' (fixed, at the pointer); the coin also has 'soc' (like
   // 'sec', in Social media) and 'reel' (its starting spot on the reels' "Find more here ;)" page)
@@ -37,6 +46,7 @@ rekoSite.part((site) => {
     el.classList.toggle('bh-lbf', where === 'lbf'); // the coin, over the open logbook
     el.classList.toggle('bh-sec', where === 'sec' || where === 'soc');
     el.classList.toggle('bh-reel', where === 'reel');
+    if (where !== 'drag') el.style.removeProperty('translate');
     if (where === 'reel') { // the coin's own spot on the reels' last page
       coinPage.appendChild(el);
       el.style.removeProperty('--x'); el.style.removeProperty('--y');
@@ -52,6 +62,8 @@ rekoSite.part((site) => {
       it.sx = a; it.sy = b;
       offSec.appendChild(el);
       el.style.setProperty('--x', (a * 100).toFixed(2) + '%'); el.style.setProperty('--y', b.toFixed(1) + 'px');
+    } else if (where === 'drag') {
+      placeCarried(el, a, b);
     } else {
       if (el.parentNode !== document.body) document.body.appendChild(el);
       el.style.setProperty('--x', a.toFixed(1) + 'px'); el.style.setProperty('--y', b.toFixed(1) + 'px');
@@ -73,7 +85,7 @@ rekoSite.part((site) => {
         const x = cx - bd.ox, y = cy - bd.oy;
         const isAway = away(cx, cy);
         if (it.id === 'magnet') nailCheckAt(x, y);
-        bhPlace(it, 'drag', x, y);
+        moveCarried(el, x, y);
         const now = performance.now();
         try { ui.motionMove(Math.hypot(cx - bd.lx, cy - bd.ly) / Math.max(8, now - bd.lt), Math.min(1, Math.max(0, cx / innerWidth))); } catch (err) {}
         bd.lx = cx; bd.ly = cy; bd.lt = now;
@@ -211,7 +223,7 @@ rekoSite.part((site) => {
       if (!bd) return;
       const isLb = lbOpen();
       const out = !isLb && !inSoc(cx, cy) && !inOff(cx, cy) && !inWin(cx, cy);
-      bhPlace(it, 'drag', cx - bd.ox, cy - bd.oy);
+      moveCarried(el, cx - bd.ox, cy - bd.oy);
       const now = performance.now(), spd = Math.hypot(cx - bd.lx, cy - bd.ly) / Math.max(8, now - bd.lt);
       try { ui.motionMove(spd, Math.min(1, Math.max(0, cx / innerWidth))); } catch (err) {}
       // over the open logbook its lower edge scrapes the secret codes' foil (scScrape), wherever it's dragged
@@ -312,7 +324,7 @@ rekoSite.part((site) => {
       n.className = 'bh-nail';
       n.innerHTML = NAIL_SIDE;
       mag.appendChild(n);
-      if (!reduceMotion) mag.animate([{ translate: '-50% -50%' }, { translate: 'calc(-50% - 3px) calc(-50% + 2px)' }, { translate: 'calc(-50% + 2px) calc(-50% - 1px)' }, { translate: '-50% -50%' }], { duration: 220, easing: 'ease-out' }); // stickers sit at translate -50% -50%
+      if (!reduceMotion) mag.animate([{ translate: '0px 0px' }, { translate: '-3px 2px' }, { translate: '2px -1px' }, { translate: '0px 0px' }], { duration: 220, easing: 'ease-out', composite: 'add' });
       document.dispatchEvent(new CustomEvent('reko:nail'));
     };
     const free = () => { // the needle swings loose and can be picked up
@@ -322,8 +334,10 @@ rekoSite.part((site) => {
     };
     if (reduceMotion) { mapNail.remove(); free(); land(); return; }
     const t0 = performance.now(), WIG = 500, FLY = 450;
+    let flight = null;
     const step = (now) => {
-      const t = now - t0, [sx, sy] = ctr(spot.getBoundingClientRect());
+      const target = spot.getBoundingClientRect();
+      const t = now - t0, [sx, sy] = ctr(target);
       if (t < WIG) { // tugged: wiggles harder and creeps toward the magnet
         const k = t / WIG, [nx, ny] = ctr(mapNail.getBoundingClientRect()), d = Math.hypot(sx - nx, sy - ny) || 1;
         const pull = 4 * k * k;
@@ -331,19 +345,19 @@ rekoSite.part((site) => {
         requestAnimationFrame(step);
         return;
       }
-      if (!mapNail.classList.contains('fly')) { // out it comes: side view, fixed on the page, heading for the magnet
+      if (!flight) { // out it comes: side view, fixed on the page, heading for the magnet
         const r = mapNail.getBoundingClientRect(), [cx, cy] = ctr(r);
+        flight = { x: cx, y: cy, width: r.width };
         mapNail.classList.add('fly');
         mapNail.innerHTML = NAIL_SIDE;
         mapNail.style.transform = '';
-        mapNail.dataset.x = cx; mapNail.dataset.y = cy; mapNail.dataset.w = r.width;
-        document.body.appendChild(mapNail);
+        placeCarried(mapNail, cx, cy);
         free();
       }
-      const k = Math.min(1, (t - WIG) / FLY), e = Math.pow(k, 2.2), x0 = +mapNail.dataset.x, y0 = +mapNail.dataset.y;
-      const sw = spot.getBoundingClientRect().width || 20, w = +mapNail.dataset.w * 1.6 * (1 - e) + sw * e;
-      mapNail.style.left = (x0 + (sx - x0) * e).toFixed(1) + 'px';
-      mapNail.style.top = (y0 + (sy - y0) * e - Math.sin(k * Math.PI) * 30).toFixed(1) + 'px';
+      const k = Math.min(1, (t - WIG) / FLY), e = Math.pow(k, 2.2);
+      const { x: x0, y: y0, width } = flight;
+      const w = width * 1.6 * (1 - e) + (target.width || 20) * e;
+      moveCarried(mapNail, x0 + (sx - x0) * e, y0 + (sy - y0) * e - Math.sin(k * Math.PI) * 30);
       mapNail.style.width = w.toFixed(1) + 'px';
       mapNail.style.rotate = (Math.atan2(sy - y0, sx - x0) * 180 / Math.PI * (1 - e) + 26 * e + k * 360).toFixed(1) + 'deg';
       if (k < 1) { requestAnimationFrame(step); return; }
@@ -356,9 +370,10 @@ rekoSite.part((site) => {
     const el = mapNeedle;
     el.classList.toggle('nd-drag', where === 'drag');
     el.classList.toggle('nd-sec', where === 'sec');
+    if (where !== 'drag') el.style.removeProperty('translate');
     if (where === 'map') { $('#offMap .map-stage').appendChild(el); el.style.setProperty('--x', (a * 100).toFixed(2) + '%'); el.style.setProperty('--y', (b * 100).toFixed(2) + '%'); }
     else if (where === 'sec') { offSec.appendChild(el); el.style.setProperty('--x', (a * 100).toFixed(2) + '%'); el.style.setProperty('--y', b.toFixed(1) + 'px'); }
-    else { if (el.parentNode !== document.body) document.body.appendChild(el); el.style.setProperty('--x', a.toFixed(1) + 'px'); el.style.setProperty('--y', b.toFixed(1) + 'px'); }
+    else placeCarried(el, a, b);
     if (where !== 'drag') ndl = { where, a, b };
   }
   const compassEl = () => { const c = bhItems && bhItems.find((it) => it.id === 'compass'); return c && c.el.isConnected && !c.el.classList.contains('poof') && !c.el.closest('.closing') ? c.el : null; };
@@ -386,7 +401,7 @@ rekoSite.part((site) => {
     const onNdlMove = rafCoalesce((cx, cy) => {
       if (!bd) return;
       const isAway = away(cx, cy);
-      ndlPlace('drag', cx - bd.ox, cy - bd.oy);
+      moveCarried(el, cx - bd.ox, cy - bd.oy);
       const now = performance.now();
       try { ui.motionMove(Math.hypot(cx - bd.lx, cy - bd.ly) / Math.max(8, now - bd.lt), Math.min(1, Math.max(0, cx / innerWidth))); } catch (err) {}
       el.style.setProperty('--nr', Math.max(-40, Math.min(40, 24 + (cx - bd.lx) * 3)).toFixed(1) + 'deg');

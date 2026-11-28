@@ -32,37 +32,47 @@ rekoSite.part((site) => {
     place(cb);
     const vbtn = cb.querySelector('.vid-btn'), track = cb.querySelector('.vid-track'), line = cb.querySelector('.vid-line'), vlFg = cb.querySelector('.vl-fg'), vidPos = cb.querySelector('.vid-pos'), vidGhost = cb.querySelector('.vid-ghost'), tNow = cb.querySelector('.vid-time b'), tAll = cb.querySelector('.vid-time i');
     const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-    let shown = '';
+    let shown = -1, progress = -1;
     // smooth: a video only reports its time once per frame of the clip (some browsers just ~4x a second), so while it plays
     // the line runs on the clock between reports and never steps back; seeks, loops and pauses snap it to the real time
-    let ref = { t: -1, at: 0 }, disp = 0;
+    let refTime = -1, refAt = 0, disp = 0;
     const paint = (live) => {
       const d = vid.duration || 0, ct = vid.currentTime, now = performance.now();
-      if (ct !== ref.t) ref = { t: ct, at: now };
+      if (ct !== refTime) { refTime = ct; refAt = now; }
       let t = ct;
       if (live === true) {
-        const est = Math.min(d || Infinity, ref.t + Math.min(0.5, (now - ref.at) / 1000) * (vid.playbackRate || 1));
+        const est = Math.min(d || Infinity, refTime + Math.min(0.5, (now - refAt) / 1000) * (vid.playbackRate || 1));
         t = Math.abs(est - disp) > 0.6 ? est : Math.max(disp, est);
       }
       disp = t;
       const p = d ? Math.min(1, t / d) : 0;
-      vlFg.style.clipPath = `inset(-6px ${((1 - p) * 100).toFixed(4)}% -6px -6px)`;
-      vidPos.style.transform = `translateX(${(p * 100).toFixed(4)}%)`;
-      const s = fmt(ct);
-      if (s !== shown) { shown = s; tNow.textContent = s; track.setAttribute('aria-valuenow', Math.floor(vid.currentTime)); track.setAttribute('aria-valuetext', s); }
+      if (p !== progress) {
+        progress = p;
+        vlFg.style.clipPath = `inset(-6px ${((1 - p) * 100).toFixed(4)}% -6px -6px)`;
+        vidPos.style.transform = `translateX(${(p * 100).toFixed(4)}%)`;
+      }
+      const second = Math.floor(ct);
+      if (second !== shown) {
+        shown = second;
+        const s = fmt(second);
+        tNow.textContent = s;
+        track.setAttribute('aria-valuenow', second);
+        track.setAttribute('aria-valuetext', s);
+      }
     };
-    let raf = 0;
+    let raf = 0, disposed = false;
+    const stopLoop = () => { if (raf) { cancelAnimationFrame(raf); raf = 0; } };
     const loop = () => {
-      paint(true);
-      raf = host.isConnected && !vid.paused && !document.hidden ? requestAnimationFrame(loop) : 0;
+      raf = 0;
+      if (host.isConnected && !vid.paused && !document.hidden) {
+        paint(true);
+        raf = requestAnimationFrame(loop);
+      }
     };
-    const offVis = onVisChange((vis) => {
-      if (vis && host.isConnected && !vid.paused && !raf) raf = requestAnimationFrame(loop);
-      else if (!vis && raf) { cancelAnimationFrame(raf); raf = 0; }
-      if (!host.isConnected) offVis();
-    });
-    vid.addEventListener('play', () => { vbtn.setAttribute('aria-label', 'Pause'); if (!raf && !document.hidden) raf = requestAnimationFrame(loop); });
-    vid.addEventListener('pause', () => { vbtn.setAttribute('aria-label', 'Play'); paint(); });
+    const startLoop = () => { if (!disposed && !raf && !document.hidden) raf = requestAnimationFrame(loop); };
+    const offVis = onVisChange((vis) => { if (vis && !vid.paused) startLoop(); else stopLoop(); });
+    vid.addEventListener('play', () => { vbtn.setAttribute('aria-label', 'Pause'); startLoop(); });
+    vid.addEventListener('pause', () => { stopLoop(); vbtn.setAttribute('aria-label', 'Play'); paint(); });
     vid.addEventListener('loadedmetadata', () => { tAll.textContent = '/ ' + fmt(vid.duration); track.setAttribute('aria-valuemax', Math.floor(vid.duration)); paint(); });
     vid.addEventListener('seeked', paint);
     let lastT = 0;
@@ -73,7 +83,7 @@ rekoSite.part((site) => {
     vbtn.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
     // drag / click the line to jump; the clip holds still while you scrub and carries on as it was afterwards
     let lineRect = null;
-    onLayoutChange(() => { lineRect = null; });
+    const offLayout = onLayoutChange(() => { lineRect = null; });
     const at = (x) => {
       const r = lineRect || (lineRect = line.getBoundingClientRect());
       return r.width ? Math.max(0, Math.min(1, (x - r.left) / r.width)) : 0;
@@ -120,6 +130,14 @@ rekoSite.part((site) => {
       } else if (e.key === ' ' || e.key === 'Enter') { toggle(); e.preventDefault(); }
     });
     paint();
-    return toggle;
+    return () => {
+      disposed = true;
+      stopLoop();
+      offVis();
+      offLayout();
+      onTrackMove.cancel();
+      if (scrub) { scrub = null; try { ui.scrapeStop(); } catch (err) {} }
+      vid.pause();
+    };
   }
 });

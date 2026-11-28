@@ -62,36 +62,38 @@ rekoSite.part((site) => {
     if (!ctx || !cv.width || !cv.height) return;
     lastDraw = performance.now();
     const stillSway = site.perfLow || site.perfReduced;
-    ctx.setTransform(cv.width / GW, 0, 0, cv.height / GH, 0, 0);
-    ctx.clearRect(0, 0, GW, GH);
-    ctx.strokeStyle = '#56653a';
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    const scaleX = cw / GW, scaleY = ch / GH;
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, cw, ch);
     for (let i = 0; i < tufts.length; i++) {
       const tf = tufts[i];
-      let sway = 0;
-      if (!stillSway) {
-        let raw = ((tSec - tf.delay) / 2.6) % 2;
-        if (raw < 0) raw += 2;
-        const u = raw <= 1 ? raw : 2 - raw;
-        sway = -7 * Math.cos(Math.PI * u);
+      // Retain the canvas's original pixel alignment for stationary tufts.
+      if (stillSway && tf.bend === 0 && tf.squash === 1) {
+        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        ctx.translate(tf.x - GX0, tf.y - GY0);
+        ctx.stroke(tf.path);
+        continue;
       }
-      ctx.save();
-      ctx.translate(tf.x - GX0, tf.y - GY0);
-      if (tf.bend || tf.squash !== 1) {
-        ctx.translate(tf.ox, tf.oy);
-        if (tf.bend) ctx.rotate(tf.bend * DEG);
-        if (tf.squash !== 1) ctx.scale(1, tf.squash);
-        ctx.translate(-tf.ox, -tf.oy);
+      const sway = stillSway ? 0 : -7 * Math.cos(Math.PI * (tSec - tf.delay) / 2.6) * DEG;
+      const bend = tf.bend * DEG;
+      let a, b, c, d;
+      if (tf.squash === 1) {
+        a = d = Math.cos(bend + sway);
+        b = Math.sin(bend + sway);
+        c = -b;
+      } else {
+        // Bend after squashing the swaying path, all around the tuft's base.
+        const cb = Math.cos(bend), sb = Math.sin(bend);
+        const cs = Math.cos(sway), ss = Math.sin(sway);
+        a = cb * cs - sb * tf.squash * ss;
+        b = sb * cs + cb * tf.squash * ss;
+        c = -cb * ss - sb * tf.squash * cs;
+        d = -sb * ss + cb * tf.squash * cs;
       }
-      if (sway) {
-        ctx.translate(tf.ox, tf.oy);
-        ctx.rotate(sway * DEG);
-        ctx.translate(-tf.ox, -tf.oy);
-      }
+      const x = tf.x - GX0 + (1 - a) * tf.ox - c * tf.oy;
+      const y = tf.y - GY0 - b * tf.ox + (1 - d) * tf.oy;
+      ctx.setTransform(a * scaleX, b * scaleY, c * scaleX, d * scaleY, x * scaleX, y * scaleY);
       ctx.stroke(tf.path);
-      ctx.restore();
     }
   };
 
@@ -104,8 +106,10 @@ rekoSite.part((site) => {
     lastTs = now;
     if (!site.perfLow && !site.perfReduced) tSec = (tSec + dt) % 5.2;
 
+    const wasMoving = anyMoving;
     let moving = false;
-    for (let i = 0; i < tufts.length; i++) {
+    const follow = wasMoving ? 1 - Math.exp(-dt / 0.045) : 0;
+    for (let i = 0, count = wasMoving ? tufts.length : 0; i < count; i++) {
       const tf = tufts[i];
       if (tf.pushed && now >= tf.pushUntil) {
         tf.pushed = false;
@@ -114,9 +118,8 @@ rekoSite.part((site) => {
         tf.targetSquash = 1;
       }
       if (tf.pushed) {
-        const a = 1 - Math.exp(-dt / 0.045);
-        tf.bend += (tf.targetBend - tf.bend) * a;
-        tf.squash += (tf.targetSquash - tf.squash) * a;
+        tf.bend += (tf.targetBend - tf.bend) * follow;
+        tf.squash += (tf.targetSquash - tf.squash) * follow;
         tf.velB = 0;
         tf.velS = 0;
         moving = true;
@@ -146,7 +149,6 @@ rekoSite.part((site) => {
         }
       }
     }
-    const wasMoving = anyMoving;
     anyMoving = moving;
     if (moving || wasMoving || (now >= scrollPauseUntil && now - lastDraw >= 33)) drawGrass();
     if (shouldRun()) raf = requestAnimationFrame(stepGrass);
@@ -172,7 +174,13 @@ rekoSite.part((site) => {
     if (nw !== cw || nh !== ch) {
       cw = cv.width = nw;
       ch = cv.height = nh;
-      drawGrass();
+      if (ctx) {
+        ctx.strokeStyle = '#56653a';
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        drawGrass();
+      }
     }
   };
 
@@ -220,17 +228,17 @@ rekoSite.part((site) => {
     const pt = new DOMPoint(cx, cy).matrixTransform(invCtm);
     const vx = lastX == null ? 0 : pt.x - lastX;
     lastX = pt.x;
-    let hit = 0;
+    let hit = 0, touched = false;
     const now = performance.now();
     for (let i = 0; i < tufts.length; i++) {
       const tf = tufts[i];
       const dx = tf.x - pt.x, dy = tf.y - 5 - pt.y, dist = Math.hypot(dx, dy);
       if (dist > R) continue;
+      touched = true;
       const k = 1 - dist / R;
       const dir = Math.sign(dx || vx || 1);
       const ang = Math.max(-62, Math.min(62, dir * k * 55 + Math.max(-14, Math.min(14, vx * 2.2)) * k));
       if (!tf.wasPushed) { hit = Math.max(hit, k); spark(tf, dir); }
-      if (!offMap.classList.contains('fish-holding') && site.ach) site.ach.unlock('off-grass');
       tf.wasPushed = true;
       tf.pushed = true;
       tf.targetBend = ang;
@@ -238,6 +246,7 @@ rekoSite.part((site) => {
       tf.pushUntil = now + 160;
       anyMoving = true;
     }
+    if (touched && !offMap.classList.contains('fish-holding') && site.ach) site.ach.unlock('off-grass');
     if (anyMoving) syncLoop();
     // a soft rustle for freshly brushed grass (not more often than every 70 ms)
     if (hit > 0 && now - lastSnd > 70 && site.playSfx) { lastSnd = now; site.playSfx('rustle', Math.min(1, hit + Math.abs(vx) / 12)); }

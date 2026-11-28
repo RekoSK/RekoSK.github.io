@@ -88,16 +88,15 @@ rekoSite.part((site) => {
       pin.style.setProperty('--x', s.style.getPropertyValue('--x'));
       pin.style.setProperty('--y', s.style.getPropertyValue('--y'));
       pin.classList.remove('drop', 'up');
-      void pin.offsetWidth; // restart the drop
-      pin.classList.add('drop');
       card.hidden = false;
       card.classList.remove('in', 'out');
+      void pin.offsetWidth; // commit the animation reset before reading the card geometry
       placeCard(s);
-      void card.offsetWidth;
+      const top = spotsBox.getBoundingClientRect().top + card.offsetTop, bottom = top + card.offsetHeight;
+      pin.classList.add('drop');
       card.classList.add('in');
       card.focus({ preventScroll: true });
       // still sticking out of the screen (small screens): scroll just enough to show all of it
-      const top = spotsBox.getBoundingClientRect().top + card.offsetTop, bottom = top + card.offsetHeight;
       const dy = top < NAV ? top - NAV : bottom > innerHeight - 8 ? Math.min(bottom - innerHeight + 16, top - NAV) : 0;
       if (dy) window.scrollBy({ top: dy, behavior: reduceMotion ? 'auto' : 'smooth' });
       try { ui.play('pin'); } catch (err) {}

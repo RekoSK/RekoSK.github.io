@@ -3,6 +3,7 @@
    base.css: colours, resets and fonts, the reveal helpers, sections (bands, torn edges, titles) and their backgrounds */
 html{scroll-behavior:smooth}
 html.intro-lock,html.intro-lock body{overflow:hidden;overscroll-behavior:none} /* no scrolling until the intro ends or is skipped */
+html.intro-lock{scrollbar-gutter:stable} /* keep the logo centered in the same space when scrolling unlocks */
 body{margin:0;background:#0b0b0b}
 a{color:#fe7700}a:hover{color:#ffa04d}
 .rk,.rk *,.rk *::before,.rk *::after{box-sizing:border-box}

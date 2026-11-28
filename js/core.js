@@ -71,7 +71,35 @@ rekoSite.part((site) => {
     visCbs.forEach((cb) => cb(!document.hidden));
   });
 
-  function watchVis(el, cb, opts = { rootMargin: '-2px 0px', threshold: 0 }) {
+  const defaultVisOpts = { rootMargin: '-2px 0px', threshold: 0 };
+  const visTargets = new Map();
+  let visObserver;
+  function observeVisibility(el, update) {
+    visObserver ??= new IntersectionObserver((entries) => {
+      const latest = new Map();
+      entries.forEach(({ target, isIntersecting }) => latest.set(target, isIntersecting));
+      latest.forEach((visible, target) => {
+        const state = visTargets.get(target);
+        if (!state) return;
+        state.visible = visible;
+        state.listeners.forEach((cb) => cb(visible));
+      });
+    }, defaultVisOpts);
+    let state = visTargets.get(el);
+    if (!state) {
+      state = { visible: null, listeners: new Set() };
+      visTargets.set(el, state);
+      visObserver.observe(el);
+    }
+    state.listeners.add(update);
+    if (state.visible !== null) update(state.visible);
+    return () => {
+      state.listeners.delete(update);
+      if (!state.listeners.size) { visTargets.delete(el); visObserver.unobserve(el); }
+    };
+  }
+
+  function watchVis(el, cb, opts) {
     if (!el) return () => {};
     let inView = false, last = null;
     const emit = () => {
@@ -79,18 +107,19 @@ rekoSite.part((site) => {
       if (cur !== last) { last = cur; cb(cur); }
     };
     const offVis = onVisChange(emit);
-    let io = null;
+    const update = (visible) => { inView = visible; emit(); };
+    let unobserve;
     if ('IntersectionObserver' in window) {
-      io = new IntersectionObserver((ents) => {
-        inView = ents[ents.length - 1].isIntersecting;
-        emit();
-      }, opts);
-      io.observe(el);
+      if (opts === undefined) unobserve = observeVisibility(el, update);
+      else {
+        const io = new IntersectionObserver((entries) => update(entries[entries.length - 1].isIntersecting), opts);
+        io.observe(el);
+        unobserve = () => io.disconnect();
+      }
     } else {
-      inView = true;
-      emit();
+      update(true);
     }
-    return () => { offVis(); if (io) io.disconnect(); };
+    return () => { offVis(); unobserve?.(); };
   }
 
   function rafCoalesce(fn) {

@@ -50,26 +50,33 @@ rekoSite.part((site) => {
   });
 
   // title lines (About me, offline, social media): the orange wave fills in while its rising notes play
-  $$('.lead-hover').forEach((leadHover) => {
-    // tell each highlighted word where it sits along the line (0..1) so it fills exactly when the wave reaches it
+  const leadBoxes = $$('.lead-hover').map((leadHover) => {
     const leadBox = $('.lead-box', leadHover);
-    const mapLead = () => {
-      const w = leadBox.offsetWidth;
-      if (!w) return;
-      const spans = $$('.lead-name, .lead-the', leadBox).map((el) => [el, el.offsetLeft, el.offsetWidth]);
-      spans.forEach(([el, ol, ow]) => {
-        el.style.setProperty('--a', (ol / w).toFixed(3));
-        el.style.setProperty('--b', ((ol + ow) / w).toFixed(3));
-      });
-    };
-    mapLead();
-    if (document.fonts) document.fonts.ready.then(mapLead);
-    window.addEventListener('resize', rafCoalesce(mapLead));
     const leadD = fillTime(leadBox); // the wave's length follows the length of the line, like every other highlight
     leadHover.style.setProperty('--fd', leadD + 's');
     leadHover.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') hoverIn(leadHover, 'leadIn', leadD, leadD); });
     leadHover.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hoverOut(leadHover, 'leadOut'); });
+    return { leadBox, spans: $$('.lead-name, .lead-the', leadBox) };
   });
+  // Measure all the lines before writing the positions used by the hover wave.
+  const mapLeads = () => {
+    const positions = [];
+    leadBoxes.forEach(({ leadBox, spans }) => {
+      const width = leadBox.offsetWidth;
+      if (!width) return;
+      spans.forEach((el) => {
+        const left = el.offsetLeft;
+        positions.push([el, left / width, (left + el.offsetWidth) / width]);
+      });
+    });
+    positions.forEach(([el, from, to]) => {
+      el.style.setProperty('--a', from.toFixed(3));
+      el.style.setProperty('--b', to.toFixed(3));
+    });
+  };
+  mapLeads();
+  if (document.fonts) document.fonts.ready.then(mapLeads);
+  window.addEventListener('resize', rafCoalesce(mapLeads));
 
   // text that fills orange on hover: the fill and its sparkly sound take longer the longer the text is
   // (about 1.2s for one word up to 3.2s for a whole sentence), so every highlight moves at a similar, unhurried pace

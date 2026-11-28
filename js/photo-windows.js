@@ -177,6 +177,7 @@ rekoSite.part((site) => {
     big.src = src;
     // data-video="clip.webm clip.mp4": the photo is just its poster; the window plays the clip over it (looping, muted when
     // the site's sound is off); click the clip to pause / play, an orange play badge shows while paused
+    let disposeVideo;
     if (btn.dataset.video) {
       const view = $('.photo-view', w), vid = document.createElement('video');
       vid.className = 'photo-vid';
@@ -202,10 +203,10 @@ rekoSite.part((site) => {
       if (tune) {
         w.classList.add('has-tune');
         $('.win-title', w).insertAdjacentHTML('beforeend', '<span class="win-tune" aria-hidden="true"><i></i><i></i><i></i></span>');
-        vid.addEventListener('play', () => { try { ui.music(tune); } catch (err) {} });
-        vid.addEventListener('pause', () => { if (!$('.vid-bar.scrubbing', w)) try { ui.musicStop(); } catch (err) {} });
+        vid.addEventListener('play', () => { if (!w.classList.contains('closing')) try { ui.music(tune); } catch (err) {} });
+        vid.addEventListener('pause', () => { if (!w.classList.contains('closing') && !$('.vid-bar.scrubbing', w)) try { ui.musicStop(); } catch (err) {} });
       }
-      vidBar(vid, w, view, (cb) => view.after(cb));
+      disposeVideo = vidBar(vid, w, view, (cb) => view.after(cb));
       vid.play().catch(() => {}); // blocked autoplay just leaves it paused with the badge
     }
     // size: the photo's own shape, ~420px wide, never taller than 80% of the screen
@@ -243,7 +244,12 @@ rekoSite.part((site) => {
       w.classList.add('closing');
       if (w.contains(document.activeElement) && btn.isConnected && !btn.closest('[hidden]')) btn.focus({ preventScroll: true });
       if (sound) try { ui.play('close'); } catch (err) {}
-      setTimeout(() => { w.remove(); removeEventListener('resize', onWinResize); }, 200);
+      setTimeout(() => {
+        disposeVideo?.();
+        onWinResize.cancel();
+        removeEventListener('resize', onWinResize);
+        w.remove();
+      }, 200);
     };
     w.closeWin = close;
     $('.win-x', w).addEventListener('click', () => close(false)); // the site's click "bloop" plays for it

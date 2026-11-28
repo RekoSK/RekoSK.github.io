@@ -17,6 +17,7 @@ rekoSite.part((site) => {
     const lakeG = map && $('.map-art g[transform="translate(-163 -81)"]', map), lakeP = lakeG && lakeG.querySelector('path');
     const ico = $('.ico', soundBtn);
     let st = 'idle', drag = null, fly = null, badge = null, rings = [], eat = false, aim = false, lakeInvCtm = null;
+    let flyX = 0, flyY = 0;
     onLayoutChange(() => { lakeInvCtm = null; });
     const anim = (el, kf, o) => (reduceMotion ? Promise.resolve() : el.animate(kf, o).finished.catch(() => {}));
     const ctr = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
@@ -59,8 +60,12 @@ rekoSite.part((site) => {
       f.style.left = x + 'px'; f.style.top = y + 'px';
       f.appendChild(icon());
       document.body.appendChild(f);
+      flyX = x; flyY = y;
       return f;
     }
+    // The fixed badge stays anchored at its starting point. Translation keeps
+    // its motion independent of the scale and ink effects on the icon.
+    const flyPosition = (x, y) => `calc(${x - flyX}px - 50%) calc(${y - flyY}px - 50%)`;
     function aimAt(on) {
       if (on === aim) return;
       aim = on;
@@ -79,7 +84,7 @@ rekoSite.part((site) => {
     }
     function move(cx, cy) {
       aimAt(overLake(cx, cy));
-      fly.style.left = cx + 'px'; fly.style.top = cy + 'px';
+      fly.style.translate = flyPosition(cx, cy);
     }
     // fly the floating icon home into the button (from x, y), then show the real one again
     async function home(x, y, d) {
@@ -87,7 +92,9 @@ rekoSite.part((site) => {
       const lift = Math.min(90, 20 + dist * 0.15), kf = [];
       for (let i = 0; i <= 10; i++) {
         const t = i / 10, e2 = t * t * (3 - 2 * t);
-        kf.push({ left: (x + (tx - x) * e2).toFixed(1) + 'px', top: (y + (ty - y) * e2 - lift * Math.sin(Math.PI * t)).toFixed(1) + 'px', offset: t, ...(i === 0 ? full() : i === 10 ? bare(17 / d) : {}) });
+        const px = +(x + (tx - x) * e2).toFixed(1);
+        const py = +(y + (ty - y) * e2 - lift * Math.sin(Math.PI * t)).toFixed(1);
+        kf.push({ translate: flyPosition(px, py), offset: t, ...(i === 0 ? full() : i === 10 ? bare(17 / d) : {}) });
       }
       await anim(fly, kf, { duration: Math.min(800, 380 + dist * 0.35), easing: 'linear', fill: 'forwards' });
       fly.remove(); fly = null;

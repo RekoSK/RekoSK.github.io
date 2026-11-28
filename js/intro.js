@@ -34,8 +34,9 @@ rekoSite.part((site) => {
   function showGreeting(index) {
     gi = index;
     buildWord(GREETINGS[gi]);
+    const restartPuff = gWord.classList.contains('g-in') && !site.perfLow;
     gWord.classList.remove('g-out', 'g-in');
-    void gWord.offsetWidth; // restart animations
+    if (restartPuff) void gWord.offsetWidth; // only the existing pseudo-element needs a restart
     gWord.classList.add('g-in');
   }
 
@@ -114,8 +115,9 @@ rekoSite.part((site) => {
 
   function setPhase(next) {
     root.classList.remove('ph-' + phase);
+    // Commit the end of the keyframes so the landed logo can transition into its hover pose.
+    if (phase === 'final') void root.offsetWidth;
     phase = next;
-    void root.offsetWidth; // makes the same animation restart cleanly
     root.classList.add('ph-' + next);
     // no scrolling away while the intro plays: only "Skip intro" (or the intro ending) lets you out
     const locked = next !== 'done';
@@ -238,38 +240,27 @@ rekoSite.part((site) => {
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   let rP = 0;                            // 0 = big behind the text, 1 = sitting in the "R" spot
   let rTween = null;
-  let rRaf = 0;
+  let morphRaf = 0;
   let bigRect = null;                    // cached: the slot itself never moves during the morph
 
   function tweenR(to) {
     rTween = { from: rP, to, t0: performance.now(), dur: MORPH_MS * Math.abs(to - rP) || 1 };
     logoSlotEl.classList.add('to-r');
-    if (!rRaf) rRaf = requestAnimationFrame(renderR);
+    logoBtn.style.transformOrigin = '0 0';
+    queueMorph();
   }
 
-  function renderR(now) {
-    rRaf = 0;
-    if (rTween) {
-      // a frame's timestamp can be a bit older than the tween's start: never let progress go below 0
-      // (it used to, which read as "back home" and stopped the logo from ever shrinking into the "R")
-      const t = Math.max(0, Math.min(1, (now - rTween.t0) / rTween.dur));
-      rP = rTween.from + (rTween.to - rTween.from) * ease(t);
-      if (t >= 1) { rP = rTween.to; rTween = null; }
-    }
-    const big = bigRect || (bigRect = logoSlotEl.getBoundingClientRect()); // layout box of the big logo (the button is transformed, not the slot); cached while out
-    const tgt = rTarget.getBoundingClientRect();
-    const s = 1 + (tgt.width / big.width - 1) * rP;
-    const dx = (tgt.left - big.left) * rP;
-    const dy = (tgt.top - big.top) * rP;
+  function paintR() {
     if (rP > 0) {
-      logoBtn.style.transformOrigin = '0 0';
+      const big = bigRect || (bigRect = logoSlotEl.getBoundingClientRect());
+      const tgt = rTarget.getBoundingClientRect();
+      const s = 1 + (tgt.width / big.width - 1) * rP;
+      const dx = (tgt.left - big.left) * rP;
+      const dy = (tgt.top - big.top) * rP;
       logoBtn.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) scale(${s.toFixed(4)})`;
       lgPoke.style.opacity = (0.42 + 0.58 * rP).toFixed(3);
       lgPoke.style.setProperty('--lgf', (1 - rP).toFixed(3)); // fade to black blends out on the way
-      if (rTween || ulRaf || ulTw.some(Boolean)) rRaf = requestAnimationFrame(renderR); // follow only while morphing
-    } else if (rTween) {
-      rRaf = requestAnimationFrame(renderR); // still at 0 but a tween is running: keep going
-    } else {
+    } else if (!rTween && logoSlotEl.classList.contains('to-r')) {
       logoBtn.style.transform = '';
       logoBtn.style.transformOrigin = '';
       lgPoke.style.opacity = '';
@@ -281,7 +272,7 @@ rekoSite.part((site) => {
   onLayoutChange((isResize) => {
     if (isResize) {
       bigRect = null;
-      if (rP > 0 && !rRaf) rRaf = requestAnimationFrame(renderR);
+      if (rP > 0) queueMorph();
     }
   });
 
@@ -289,13 +280,22 @@ rekoSite.part((site) => {
      so a quick in / out can never leave it full while the logo is still big, or empty while it's small */
   const ulP = [0, 0, 0, 0];
   const ulTw = [];
-  let ulRaf = 0;
   function ulTween(i, on) {
-    ulTw[i] = { from: ulP[i], to: on ? 1 : 0, t0: performance.now(), dur: MORPH_MS * Math.abs((on ? 1 : 0) - ulP[i]) || 1 };
-    if (!ulRaf) ulRaf = requestAnimationFrame(renderUl);
+    const to = on ? 1 : 0;
+    ulTw[i] = { from: ulP[i], to, t0: performance.now(), dur: MORPH_MS * Math.abs(to - ulP[i]) || 1 };
+    queueMorph();
   }
-  function renderUl(now) {
-    ulRaf = 0;
+  function queueMorph() {
+    if (!morphRaf) morphRaf = requestAnimationFrame(renderMorph);
+  }
+  // Update the logo and underline together, with geometry reads ahead of the style writes.
+  function renderMorph(now) {
+    morphRaf = 0;
+    if (rTween) {
+      const t = Math.max(0, Math.min(1, (now - rTween.t0) / rTween.dur));
+      rP = rTween.from + (rTween.to - rTween.from) * ease(t);
+      if (t >= 1) { rP = rTween.to; rTween = null; }
+    }
     let busy = false;
     ulTw.forEach((tw, i) => {
       if (!tw) return;
@@ -303,15 +303,16 @@ rekoSite.part((site) => {
       ulP[i] = tw.from + (tw.to - tw.from) * ease(t);
       if (t >= 1) { ulP[i] = tw.to; ulTw[i] = null; } else busy = true;
     });
+    paintR();
     const p = (rP + ulP[1] + ulP[2] + ulP[3]) / 4; // the R part tracks the logo itself
     if (gUlOr) gUlOr.style.setProperty('--ulp', p.toFixed(4));
-    if (busy || rTween) ulRaf = requestAnimationFrame(renderUl);
+    if (busy || rTween) queueMorph();
   }
 
   let flyVoice = null; // the logo's fly-in / fly-out swoosh that's playing right now
   function setLetter(i, on) {
     gCells[i].classList.toggle('sw', on);
-    ulTween(i, on);
+    if (i !== 0) ulTween(i, on);
     // sound must never break the visual morph (a throw here used to leave the R gone and the logo big)
     try {
       ui.play(on ? 'noteUp' : 'noteDown', i);

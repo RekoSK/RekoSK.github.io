@@ -15,9 +15,15 @@ rekoSite.part((site) => {
      - the minecart sits on any rail; a lit powered rail pushes it along the line, it rolls on over plain rails, an unlit
        powered rail brakes it, and where the line ends or doesn't connect it flies off and falls into the pile.
      Nothing is saved: it stays as you left it until the page reloads. */
-  (() => {
-    const win = $('#railWin');
-    if (!win) return;
+  const win = $('#railWin');
+  if (!win) return;
+  let openRailways;
+  document.addEventListener('reko:duhel', () => {
+    if (!openRailways) openRailways = init();
+    openRailways();
+  });
+
+  function init() {
     const rw = makeWin(win);
     const stage = $('.rr-stage', win), grid = $('.rr-grid', stage), slots = $$('i', grid);
     new MutationObserver(() => { if (!win.hidden) { toFront(win); wake(); } }).observe(win, { attributes: true, attributeFilter: ['hidden'] });
@@ -215,8 +221,10 @@ rekoSite.part((site) => {
       it.hitAt = lastHit = now;
       sfx('railHit', sp / 1500, SND[it.kind]);
     };
-    const step = (dt) => {
-      const r = rad(), loose = items.filter((it) => it.cell < 0 && !it.held);
+    const step = (dt, drawPieces = true) => {
+      const r = rad(), diameter = 2 * r;
+      const bodies = items.filter((it) => it.cell < 0);
+      const loose = bodies.filter((it) => !it.held);
       const support = new Set();
       loose.forEach((it) => {
         it.vy += G * dt; it.x += it.vx * dt; it.y += it.vy * dt; it.a += it.va * dt; it.va *= 0.985;
@@ -230,14 +238,15 @@ rekoSite.part((site) => {
           if (!it.fresh && it.y < r) { it.y = r; if (it.vy < 0) it.vy = 0; }
         });
         // pieces bump into each other (and get shoved by the one you're holding)
-        const bodies = items.filter((it) => it.cell < 0);
         for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
           const a = bodies[i], b = bodies[j];
           if (a.held && b.held) continue;
-          let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-          if (d >= 2 * r) continue;
+          let dx = b.x - a.x, dy = b.y - a.y;
+          if (Math.abs(dx) >= diameter || Math.abs(dy) >= diameter) continue;
+          let d = Math.hypot(dx, dy);
+          if (d >= diameter) continue;
           if (d < 0.01) { dx = Math.random() - 0.5; dy = -1; d = Math.hypot(dx, dy); }
-          const nx = dx / d, ny = dy / d, over = 2 * r - d;
+          const nx = dx / d, ny = dy / d, over = diameter - d;
           const wa = a.held ? 0 : b.held ? 1 : 0.5, wb = 1 - wa;
           a.x -= nx * over * wa; a.y -= ny * over * wa; b.x += nx * over * wb; b.y += ny * over * wb;
           const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
@@ -260,8 +269,8 @@ rekoSite.part((site) => {
         if (support.has(it) && Math.hypot(it.vx, it.vy) < 220) { it.va = 0; it.a += (Math.round(it.a / 90) * 90 - it.a) * Math.min(1, dt * 7); }
         else if (support.has(it)) it.va *= 0.8;
         if (support.has(it) && Math.abs(it.vx) < 4) it.vx = 0;
-        draw(it);
       });
+      if (drawPieces) loose.forEach(draw);
       return loose.some((it) => Math.hypot(it.vx, it.vy) > 6 || Math.abs(it.va) > 8 || it.fresh);
     };
     const frame = (now) => {
@@ -377,9 +386,17 @@ rekoSite.part((site) => {
       order.forEach((it, i) => {
         it.x = W * (0.12 + 0.76 * Math.random()); it.y = -cs * (0.7 + i * 0.6);
         it.vx = (Math.random() - 0.5) * 120; it.vy = 0; it.a = Math.random() * 360; it.va = (Math.random() - 0.5) * 420; it.fresh = true;
-        draw(it);
       });
-      if (reduceMotion) { quiet = true; for (let k = 0; k < 360 && step(1 / 60); k++); quiet = false; return; } // just show them landed
+      if (reduceMotion) {
+        quiet = true;
+        for (let k = 0; k < 360; k++) {
+          if (!step(1 / 60, false)) break;
+        }
+        quiet = false;
+        items.forEach(draw); // show the settled pieces after fast-forwarding the fall
+        return;
+      }
+      items.forEach(draw);
       sfx('railRain');
       wake();
     };
@@ -390,6 +407,6 @@ rekoSite.part((site) => {
       layout();
       if (!booted) setTimeout(boot, reduceMotion ? 0 : 320);
     };
-    document.addEventListener('reko:duhel', open);
-  })();
+    return open;
+  }
 });

@@ -23,9 +23,15 @@ rekoSite.part((site) => {
   const rnd = (a, b) => a + Math.random() * (b - a);
   // the lake outline (drawn shifted by translate(-163 -81)) answers "is this point on the water?"
   const lake = art && art.querySelector('g[transform="translate(-163 -81)"] > path');
+  let lakePoint;
   const onWater = (x, y) => {
     if (!lake || !lake.isPointInFill) return x > 184 && x < 296 && y > 196 && y < 256;
-    try { return lake.isPointInFill(new DOMPoint(x + 163, y + 81)); } catch (err) { return false; }
+    try {
+      if (!lakePoint) lakePoint = new DOMPoint();
+      lakePoint.x = x + 163;
+      lakePoint.y = y + 81;
+      return lake.isPointInFill(lakePoint);
+    } catch (err) { return false; }
   };
   const BRIDGE = [220, 256]; // fish don't take off or land on the bridge (they may jump over it)
   const Y = [226, 254];      // they come up from the lower half of the lake, away from the labels above it
@@ -36,16 +42,18 @@ rekoSite.part((site) => {
     { k: 0.6, s: 1.2, w: 14, span: [36, 56], h: [26, 40], dur: 1400, hang: 0.32 },
     { k: 1, s: 1.65, w: 4, span: [72, 104], h: [44, 64], dur: 2800, hang: 0.75, giant: true }
   ];
+  const tierWeight = TIERS.reduce((a, t) => a + t.w, 0);
   const pickTier = () => {
-    let r = Math.random() * TIERS.reduce((a, t) => a + t.w, 0);
+    let r = Math.random() * tierWeight;
     return TIERS.find((t) => (r -= t.w) < 0) || TIERS[0];
   };
+  const labels = map.querySelectorAll('.spot-dot, .spot-lbl');
   // lowest bottom edge (in map units) of any point / label hanging over the x range lo..hi (computed once per jump)
   const getCeilBoxes = () => {
     const r = svg.getBoundingClientRect();
     if (!r.width) return null;
     const k = 500 / r.width, boxes = [];
-    map.querySelectorAll('.spot-dot, .spot-lbl').forEach((n) => {
+    labels.forEach((n) => {
       const b = n.getBoundingClientRect();
       if (!b.width) return;
       const bot = (b.bottom - r.top) * k;
@@ -80,15 +88,22 @@ rekoSite.part((site) => {
     }
     setTimeout(() => g.remove(), 1000);
   };
+  const spareStars = [];
   const sparkle = (x, y, s) => {
     if (site.perfLow || site.perfReduced) return;
     const a = Math.random() * Math.PI * 2, d = rnd(6, 16) * s * 0.7;
     const sx = x + Math.cos(a) * d, sy = y + Math.sin(a) * d, z = rnd(0.6, 1.2);
     // position on the group, scale on the star inside it (scaling the positioned element would pull it toward the map's corner)
-    const at = el('g', { transform: `translate(${sx.toFixed(1)} ${sy.toFixed(1)})` }, layer);
-    const st = el('path', { class: 'sparkle', d: 'M0-4L1-1L4 0L1 1L0 4L-1 1L-4 0L-1-1Z' }, at);
-    st.animate([{ scale: 0, opacity: 1 }, { scale: z, opacity: 1, offset: 0.35 }, { scale: 0, opacity: 0 }], { duration: rnd(500, 800), easing: 'ease-out', fill: 'both' })
-      .onfinish = () => at.remove();
+    const at = spareStars.pop() || el('g');
+    const st = at.firstElementChild || el('path', { class: 'sparkle', d: 'M0-4L1-1L4 0L1 1L0 4L-1 1L-4 0L-1-1Z' }, at);
+    at.setAttribute('transform', `translate(${sx.toFixed(1)} ${sy.toFixed(1)})`);
+    layer.appendChild(at);
+    const animation = st.animate([{ scale: 0, opacity: 1 }, { scale: z, opacity: 1, offset: 0.35 }, { scale: 0, opacity: 0 }], { duration: rnd(500, 800), easing: 'ease-out', fill: 'both' });
+    animation.onfinish = () => {
+      at.remove();
+      animation.cancel();
+      if (spareStars.length < 48) spareStars.push(at);
+    };
   };
 
   const jump = (forced) => {
@@ -122,7 +137,7 @@ rekoSite.part((site) => {
     sfx('fishOut', T.k);
     if (T.giant) sfx('fishGiant', dur / 1000);
     const t0 = performance.now();
-    let n = 0;
+    let n = 0, opacity = 1;
     g._fish = { g, s, k: T.k, giant: !!T.giant, face: dir, x: x0, y }; // read by the catching code below
     const frame = (now) => {
       if (g._fish.caught) return; // grabbed by the visitor: the catching code moves it from here on
@@ -133,7 +148,11 @@ rekoSite.part((site) => {
       // swimming left: mirror top/bottom after turning ~180°, so the back (fin, eye) stays on top
       g.setAttribute('transform', `translate(${px.toFixed(2)} ${py.toFixed(2)}) rotate(${ang.toFixed(2)}) scale(${s} ${dir * s})`);
       g._fish.x = px; g._fish.y = py;
-      g.style.opacity = String(Math.min(1, u / 0.06, (1 - u) / 0.06));
+      const alpha = Math.min(1, u / 0.06, (1 - u) / 0.06);
+      if (alpha !== opacity) {
+        g.style.opacity = String(alpha);
+        opacity = alpha;
+      }
       if (T.giant && ++n % 2 === 0) sparkle(px, py, s);
       if (t < 1) { requestAnimationFrame(frame); return; }
       g.remove();
@@ -241,12 +260,13 @@ rekoSite.part((site) => {
     .map((c) => ({ c, x0: +c.getAttribute('cx'), y0: +c.getAttribute('cy') })) : [];
   let antsBusy = false;
   let water = null; // points well inside the lake (off the bridge) for a walking fish to head for, worked out once
+  const shoreOffset = [[0, 0], [-7, 0], [7, 0], [0, -6], [0, 6]];
   const nearestWater = (x, y) => {
     if (!water) {
       water = [];
       for (let gx = 160; gx <= 320; gx += 4) for (let gy = 160; gy <= 280; gy += 4) {
         if (gx > BRIDGE[0] - 6 && gx < BRIDGE[1] + 6) continue;
-        if ([[0, 0], [-7, 0], [7, 0], [0, -6], [0, 6]].every(([dx, dy]) => onWater(gx + dx, gy + dy))) water.push({ x: gx, y: gy });
+        if (shoreOffset.every(([dx, dy]) => onWater(gx + dx, gy + dy))) water.push({ x: gx, y: gy });
       }
     }
     let best = water[0] || { x: 200, y: 230 }, bd = Infinity;
